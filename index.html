@@ -35,11 +35,8 @@
 
             <hr class="divider">
 
-            <ul class="page-links" aria-label="Pages">
+            <ul class="page-links" aria-label="Pages" data-page-navigation>
                 <li><a href="#projects" data-page="projects">Projects</a></li>
-                <li><a href="#about" data-page="about">About</a></li>
-                <li><a href="#blog" data-page="blog">Blog</a></li>
-                <li><a href="#contact" data-page="contact">Contact</a></li>
             </ul>
 
         </section>
@@ -53,26 +50,26 @@
             </figure>
             <figure data-media-type="image">
                 <button type="button" aria-label="Open image 3">
-                    <img src="assets/img/thumbnails/stapler_thumb.webp" data-full-src="assets/img/stapler.webp" alt="Portfolio image 2" loading="lazy">
+                    <img src="assets/img/thumbnails/stapler_thumb.webp" data-full-src="assets/img/stapler.webp" alt="Portfolio image 2" loading="lazy" decoding="async">
                 </button>
                 <figcaption>Objects of Affection: Stapler</figcaption>
             </figure>
             <figure data-media-type="image">
                 <button type="button" aria-label="Open image 5">
-                    <img src="assets/img/thumbnails/orsay_thumb.webp" data-full-src="assets/img/orsay.webp" alt="Portfolio image 3" loading="lazy">
+                    <img src="assets/img/thumbnails/orsay_thumb.webp" data-full-src="assets/img/orsay.webp" alt="Portfolio image 3" loading="lazy" decoding="async">
                 </button>
                 <figcaption>Objects of Affection: d'Orsay</figcaption>
             </figure>
             <figure data-media-type="image">
                 <button type="button" aria-label="Open image 7">
-                    <img src="assets/img/thumbnails/monday_thumb.webp" data-full-src="assets/img/monday.webp" alt="Portfolio image 4" loading="lazy">
+                    <img src="assets/img/thumbnails/monday_thumb.webp" data-full-src="assets/img/monday.webp" alt="Portfolio image 4" loading="lazy" decoding="async">
                 </button>
                 <figcaption>Objects of Affection: Monday</figcaption>
             </figure>
 
             <figure data-media-type="image">
                 <button type="button" aria-label="Open image 9">
-                    <img src="assets/img/thumbnails/10xl_thumb.webp" data-full-src="assets/img/10xl.webp" alt="Portfolio image 5" loading="lazy">
+                    <img src="assets/img/thumbnails/10xl_thumb.webp" data-full-src="assets/img/10xl.webp" alt="Portfolio image 5" loading="lazy" decoding="async">
                 </button>
                 <figcaption>Objects of Affection: 10xl</figcaption>
             </figure>
@@ -83,27 +80,20 @@
                     <img class="page-overlay__logo" src="assets/wordmark.svg" alt="Faisal Collinet">
                     <p class="page-overlay__intro">Designer and Creative currently based in Belgium.</p>
                     <p class="page-overlay__intro">Currently Creative Concepts @Belfius.</p>
-                    <ul class="page-overlay__links" aria-label="Pages">
+                    <ul class="page-overlay__links" aria-label="Pages" data-page-navigation>
                         <li><a href="#projects" data-page="projects">projects</a></li>
-                        <li><a href="#about" data-page="about">about</a></li>
-                        <li><a href="#blog" data-page="blog">blog</a></li>
-                        <li><a href="#contact" data-page="contact">contact</a></li>
                     </ul>
                     <nav class="page-overlay__contact" aria-label="Contact">
                         <a class="page-overlay__link" href="https://www.linkedin.com/in/faisal-collinet-2251b5232/" target="_blank" rel="noreferrer">LinkedIn</a>
                         <a class="page-overlay__link" href="https://www.instagram.com/faisal_collinet/" target="_blank" rel="noreferrer">Instagram</a>
                     </nav>
                 </div>
-                <article class="page-overlay__content" data-page-content="about">
+                <article class="page-overlay__content" data-page-content="about" data-page-title="About">
                     <h2>Designing clear, considered digital experiences.</h2>
                     <p>I am Faisal Collinet, a designer and creative based in Belgium. I work across identity, digital direction and interactive experiences.</p>
                     <p>My approach is quiet, direct and focused on creating work that feels useful long after the first impression.</p>
                 </article>
-                <article class="page-overlay__content" data-page-content="blog">
-                    <h2>Personal notes and observations.</h2>
-                    <p>New writing will appear here soon.</p>
-                </article>
-                <article class="page-overlay__content" data-page-content="contact">
+                <article class="page-overlay__content" data-page-content="contact" data-page-title="Contact">
                     <h2>Get in touch</h2>
                     <p>For collaborations, commissions or just saying hello, get in touch.</p>
                     <p><a class="page-overlay__link" href="mailto:faisalcollinet01@outlook.com">send me a message</a></p>
@@ -131,8 +121,8 @@
         <button class="lightbox-control lightbox-next" type="button" aria-label="Next image">&rsaquo;</button>
     </div>
 
+    <script src="js/clear-old-cache.js" defer></script>
     <script src="js/media.js" defer></script>
     <script src="js/main.js" defer></script>
-    <script src="js/register-sw.js" defer></script>
 </body>
 </html>
