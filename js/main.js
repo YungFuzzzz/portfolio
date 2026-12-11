@@ -1,7 +1,9 @@
-/**
+﻿/**
  * Image ring around the wordmark.
- * - Continuous vertical ring (slightly slanted) made of curved segments.
- * - Each image is a whole segment that "disconnects" and pops out on hover.
+ * - Saturn-like ring: a tilted diagonal 3D orbit wrapping tightly around a flat 2D wordmark.
+ * - Continuous ring made of curved image segments (one per image).
+ * - Hover: subtle, smooth pop-out (rigid segment, no warping).
+ * - Magnetic cursor interaction: the ring gently leans/shifts toward the cursor and settles back.
  * - Scroll speeds up spin. Smooth animations. Performance-minded.
  *
  * Add or remove image paths in RING_IMAGES to change the ring.
@@ -20,6 +22,55 @@ const RING_IMAGES = [
     "assets/img/3xl.webp",
     "assets/img/stapler.webp",
 ];
+
+/* -------------------------------------------------------------------------- */
+/*  CONFIGURATION — tune the look & feel here                                 */
+/* -------------------------------------------------------------------------- */
+const CONFIG = {
+    // Ring geometry (world units)
+    RING_RADIUS: 3.55,          // Smaller = tighter orbit around the wordmark
+    RING_HEIGHT: 0.62,          // Ribbon thickness/height of the image band
+    SEGMENTS_ARC: 28,           // Smoothness per image segment (higher = smoother, more polys)
+
+    // Wordmark (flat 2D plane in 3D space)
+    WORDMARK_WIDTH: 6.9,        // Larger = more presence; balance with RING_RADIUS
+    WORDMARK_Y: 0.0,            // Vertical offset of the wordmark
+
+    // Base ring placement (anchored around the wordmark)
+    RING_BASE_X: 0.0,
+    RING_BASE_Y: 0.0,
+    RING_BASE_Z: 0.0,
+
+    // Base tilt (radians) — Saturn-like diagonal orbital angle
+    RING_TILT_X: 1.1,           // Main tilt into perspective (higher = more "edge-on" ellipse)
+    RING_TILT_Z: -0.36,         // Diagonal slant (more negative = stronger diagonal lean)
+    RING_TILT_ORDER: "XZY",     // Rotation order; keep stable to avoid gimbal surprises
+
+    // Magnetic mouse interaction (subtle, anchored)
+    MAGNETIC_MAX_POS_X: 0.16,   // Max horizontal shift toward cursor
+    MAGNETIC_MAX_POS_Y: 0.10,   // Max vertical shift toward cursor
+    MAGNETIC_MAX_ROT_X: 0.06,   // Max tilt response (up/down) toward cursor
+    MAGNETIC_MAX_ROT_Z: 0.09,   // Max lean response (left/right) toward cursor
+    MAGNETIC_EASING: 0.045,     // Lower = heavier/slower (more weight), higher = snappier
+    MAGNETIC_IDLE_RETURN_MS: 140, // After cursor stops moving, start settling back
+    MAGNETIC_TARGET_DECAY: 0.90,  // How quickly the magnetic target relaxes when idle
+
+    // Spin / scroll
+    BASE_SPIN_SPEED: 0.00018,   // Radians per ms
+    MAX_SPIN_SPEED: 0.0035,
+    SCROLL_BOOST: 0.0000025,    // How much scroll affects spin
+    SCROLL_BOOST_CLAMP: 0.003,
+    SCROLL_DECAY: 0.94,         // Per-frame decay back toward base speed
+
+    // Hover pop-out (subtle, rigid)
+    HOVER_POP_RADIAL: 0.09,     // How far a segment separates outward
+    HOVER_POP_SCALE: 0.010,     // Uniform scale bump (keeps image rigid/no warp)
+    HOVER_EASING: 0.10,         // Hover in/out smoothing
+
+    // Idle motion
+    IDLE_BOB_AMOUNT: 0.03,
+    IDLE_BOB_SPEED: 0.00045,
+};
 
 // --- Fix: unregister stale service workers / caches from older versions ---
 // (Old caching files were removed; this prevents a stale SW from breaking refresh.)
@@ -52,20 +103,26 @@ const RING_IMAGES = [
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x000000, 0);
+    // Depth testing lets the ring pass both in front of and behind the flat wordmark plane.
+    renderer.sortObjects = true;
     container.appendChild(renderer.domElement);
 
     // --- Ring config ---
     const COUNT = RING_IMAGES.length;
-    const RADIUS = 3.15;       // ring radius
-    const HEIGHT = 1.1;        // ribbon height
-    const SEGMENTS_ARC = 24;   // segments per image arc (smooth, but light)
-    const GAP = 0.0;           // no gap: perfectly continuous ring; pop-out creates the disconnect
+    const RADIUS = CONFIG.RING_RADIUS;
+    const HEIGHT = CONFIG.RING_HEIGHT;
+    const SEGMENTS_ARC = CONFIG.SEGMENTS_ARC;
+    const GAP = 0.0; // no gap: perfectly continuous ring
 
-    // --- Groups: tilt (static) -> spin (animated) ---
+    // --- Groups: tilt (static base + magnetic) -> spin (animated) ---
+    // Saturn-like diagonal tilt: the ring is a horizontal XZ ring (axis = Y)
+    // rotated into perspective so it forms a clear ellipse and wraps around the wordmark.
     const tiltGroup = new THREE.Group();
-    // Vertical ring, slightly slanted/turned.
-    tiltGroup.rotation.x = 0.42;
-    tiltGroup.rotation.y = -0.38;
+    tiltGroup.rotation.order = CONFIG.RING_TILT_ORDER;
+    tiltGroup.rotation.x = CONFIG.RING_TILT_X;
+    tiltGroup.rotation.z = CONFIG.RING_TILT_Z;
+    tiltGroup.rotation.y = 0;
+    tiltGroup.position.set(CONFIG.RING_BASE_X, CONFIG.RING_BASE_Y, CONFIG.RING_BASE_Z);
     scene.add(tiltGroup);
 
     const spinGroup = new THREE.Group();
@@ -75,7 +132,7 @@ const RING_IMAGES = [
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin("anonymous");
 
-    const segments = []; // { mesh, hover, dirX, dirY }
+    const segments = [];
 
     function makePlaceholderTexture() {
         const c = document.createElement("canvas");
@@ -93,42 +150,43 @@ const RING_IMAGES = [
         const thetaLength = (Math.PI * 2) / COUNT - GAP;
         const thetaStart = i * ((Math.PI * 2) / COUNT) + GAP / 2;
 
-        // Curved segment (part of a cylinder) => smooth, continuous circle.
-        // Default cylinder axis is Y. Rotate so axis becomes Z (a vertical wheel facing camera).
+        // Curved segment (part of a cylinder).
+        // Default cylinder axis is Y, so the ring lies in the XZ plane (orbital ring).
         const geo = new THREE.CylinderGeometry(
             RADIUS, RADIUS, HEIGHT,
             SEGMENTS_ARC, 1, true,
             thetaStart, thetaLength
         );
-        geo.rotateX(Math.PI / 2);
 
         // Compute the true radial outward direction from the segment geometry
-        // (avoids angle convention mismatches across Three.js versions).
-        // After rotation the ring lies in the XY plane, so radial is in XY.
+        // (stable across Three.js versions). For a Y-axis cylinder radial lies in XZ.
         const posAttr = geo.attributes.position;
         let cx = 0;
-        let cy = 0;
+        let cz = 0;
         const vCount = posAttr.count;
         for (let v = 0; v < vCount; v++) {
             cx += posAttr.getX(v);
-            cy += posAttr.getY(v);
+            cz += posAttr.getZ(v);
         }
         cx /= vCount;
-        cy /= vCount;
-        const len = Math.hypot(cx, cy) || 1;
+        cz /= vCount;
+        const len = Math.hypot(cx, cz) || 1;
 
         const mat = new THREE.MeshBasicMaterial({
             map: makePlaceholderTexture(),
             side: THREE.DoubleSide,
             transparent: false,
+            depthWrite: true,
+            depthTest: true,
         });
 
         const mesh = new THREE.Mesh(geo, mat);
         mesh.userData.index = i;
         mesh.userData.dirX = cx / len;
-        mesh.userData.dirY = cy / len;
+        mesh.userData.dirZ = cz / len;
         mesh.userData.hover = 0;
         mesh.userData.hoverTarget = 0;
+        mesh.renderOrder = 0;
         spinGroup.add(mesh);
         segments.push(mesh);
 
@@ -144,19 +202,17 @@ const RING_IMAGES = [
                 tex.wrapT = THREE.ClampToEdgeWrapping;
                 tex.generateMipmaps = false;
 
-                // This segment's UVs span 0..1 across its own arc, so cover-fit within that range.
+                // Cover-fit within the segment's own UV range.
                 const img = tex.image;
                 if (img && img.width && img.height) {
                     const segArcLen = thetaLength * RADIUS;
                     const segAspect = segArcLen / HEIGHT;
                     const imgAspect = img.width / img.height;
                     if (imgAspect > segAspect) {
-                        // image wider: crop sides
                         const s = segAspect / imgAspect;
                         tex.repeat.set(s, 1);
                         tex.offset.set((1 - s) / 2, 0);
                     } else {
-                        // image taller: crop top/bottom
                         const s = imgAspect / segAspect;
                         tex.repeat.set(1, s);
                         tex.offset.set(0, (1 - s) / 2);
@@ -172,7 +228,8 @@ const RING_IMAGES = [
         );
     }
 
-    // --- Wordmark in 3D (so ring wraps in front/behind) ---
+    // --- Wordmark in 3D (flat plane) so ring can pass in front/behind it ---
+    // Kept as a flat 2D SVG plane at the center (z = 0), undistorted.
     const wordmarkGroup = new THREE.Group();
     scene.add(wordmarkGroup);
 
@@ -181,7 +238,7 @@ const RING_IMAGES = [
         img.crossOrigin = "anonymous";
         img.onload = function () {
             const aspect = img.naturalWidth / img.naturalHeight;
-            const w = 5.6;
+            const w = CONFIG.WORDMARK_WIDTH;
             const h = w / aspect;
 
             const canvas = document.createElement("canvas");
@@ -204,10 +261,12 @@ const RING_IMAGES = [
                 transparent: true,
                 side: THREE.DoubleSide,
                 depthWrite: true,
+                depthTest: true,
                 alphaTest: 0.02,
             });
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(0, 0, 0);
+            mesh.position.set(0, CONFIG.WORDMARK_Y, 0);
+            mesh.renderOrder = 0;
             wordmarkGroup.add(mesh);
 
             const dom = document.querySelector(".wordmark-wrap");
@@ -232,11 +291,12 @@ const RING_IMAGES = [
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
 
-        const scale = Math.max(0.5, Math.min(1.35, w / 1100));
+        // Responsive scale: keep the ring+wordmark tight across screen sizes.
+        const scale = Math.max(0.52, Math.min(1.18, w / 1220));
         tiltGroup.scale.setScalar(scale);
         wordmarkGroup.scale.setScalar(scale);
 
-        camera.position.z = w < 700 ? 9.2 : 8;
+        camera.position.z = w < 700 ? 8.8 : 7.6;
         camera.lookAt(0, 0, 0);
     }
 
@@ -277,7 +337,6 @@ const RING_IMAGES = [
         pointer.y = -((lastPointerY - rect.top) / rect.height) * 2 + 1;
 
         // Raycast against base (non-popped) positions for stable hit-testing.
-        // This prevents flicker/wrong selection when a segment moves outward.
         const saved = new Array(segments.length);
         for (let i = 0; i < segments.length; i++) {
             const s = segments[i];
@@ -310,28 +369,137 @@ const RING_IMAGES = [
         }
     }
 
-    renderer.domElement.style.pointerEvents = "auto";
-    renderer.domElement.addEventListener("pointermove", (e) => {
-        setPointer(e.clientX, e.clientY);
+    // --- Magnetic mouse interaction (anchored to wordmark) ---
+    // The ring gently follows/leans toward the cursor but stays wrapped around the wordmark.
+    let magnetActive = false;
+    let magnetTargetX = 0;
+    let magnetTargetY = 0;
+    let magnetTargetRotX = 0;
+    let magnetTargetRotZ = 0;
+    let magnetX = 0;
+    let magnetY = 0;
+    let magnetRotX = 0;
+    let magnetRotZ = 0;
+    let lastPointerMoveTime = 0;
+
+    function updateMagneticTarget(clientX, clientY) {
+        const rect = container.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const inside =
+            clientX >= rect.left &&
+            clientX <= rect.right &&
+            clientY >= rect.top &&
+            clientY <= rect.bottom;
+
+        if (!inside) {
+            resetMagneticTarget();
+            return;
+        }
+
+        magnetActive = true;
+        lastPointerMoveTime = performance.now();
+
+        // Normalized cursor position relative to the scene center (-1..1).
+        const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
+
+        // Subtle pull: ring shifts slightly and leans toward cursor (anchored to wordmark).
+        magnetTargetX = nx * CONFIG.MAGNETIC_MAX_POS_X;
+        magnetTargetY = -ny * CONFIG.MAGNETIC_MAX_POS_Y;
+        magnetTargetRotZ = nx * CONFIG.MAGNETIC_MAX_ROT_Z;
+        magnetTargetRotX = ny * CONFIG.MAGNETIC_MAX_ROT_X;
+    }
+
+    function resetMagneticTarget() {
+        magnetActive = false;
+        magnetTargetX = 0;
+        magnetTargetY = 0;
+        magnetTargetRotX = 0;
+        magnetTargetRotZ = 0;
+    }
+
+    window.addEventListener("pointermove", (e) => {
+        updateMagneticTarget(e.clientX, e.clientY);
+
+        // Hover raycast uses canvas pointer position (only when over the canvas).
+        const rect = renderer.domElement.getBoundingClientRect();
+        const overCanvas =
+            e.clientX >= rect.left && e.clientX <= rect.right &&
+            e.clientY >= rect.top && e.clientY <= rect.bottom;
+        if (overCanvas) {
+            setPointer(e.clientX, e.clientY);
+        } else {
+            clearHover();
+        }
+
+        if (prefersReduced) {
+            updateHover();
+            applyMagnetic(1); // snap in reduced-motion
+            applyHoverStateImmediate();
+            renderOnce();
+        }
+    }, { passive: true });
+
+    window.addEventListener("blur", () => {
+        resetMagneticTarget();
+        clearHover();
+        if (prefersReduced) { applyMagnetic(1); applyHoverStateImmediate(); renderOnce(); }
     });
-    renderer.domElement.addEventListener("pointerleave", clearHover);
+
+    document.addEventListener("mouseleave", () => {
+        resetMagneticTarget();
+        clearHover();
+        if (prefersReduced) { applyMagnetic(1); applyHoverStateImmediate(); renderOnce(); }
+    });
+
+    renderer.domElement.style.pointerEvents = "auto";
 
     // --- Scroll to speed up spin ---
-    const baseSpin = 0.00018;
-    const maxSpin = 0.0035;
+    const baseSpin = CONFIG.BASE_SPIN_SPEED;
+    const maxSpin = CONFIG.MAX_SPIN_SPEED;
     let scrollBoost = 0;
 
     window.addEventListener("wheel", (e) => {
         const delta = Math.max(-120, Math.min(120, e.deltaY || 0));
-        scrollBoost += delta * 0.0000025;
-        scrollBoost = Math.max(-0.003, Math.min(0.003, scrollBoost));
+        scrollBoost += delta * CONFIG.SCROLL_BOOST;
+        scrollBoost = Math.max(-CONFIG.SCROLL_BOOST_CLAMP, Math.min(CONFIG.SCROLL_BOOST_CLAMP, scrollBoost));
     }, { passive: true });
+
+    function applyMagnetic(factor) {
+        // Damped easing toward target (frame-rate aware).
+        magnetX += (magnetTargetX - magnetX) * factor;
+        magnetY += (magnetTargetY - magnetY) * factor;
+        magnetRotX += (magnetTargetRotX - magnetRotX) * factor;
+        magnetRotZ += (magnetTargetRotZ - magnetRotZ) * factor;
+
+        // Apply anchored offsets (wordmark stays stationary).
+        tiltGroup.position.x = CONFIG.RING_BASE_X + magnetX;
+        tiltGroup.position.z = CONFIG.RING_BASE_Z;
+        // Y base + magnetic offset; idle bob is added in the animation loop.
+        tiltGroup.position.y = CONFIG.RING_BASE_Y + magnetY;
+
+        tiltGroup.rotation.x = CONFIG.RING_TILT_X + magnetRotX;
+        tiltGroup.rotation.z = CONFIG.RING_TILT_Z + magnetRotZ;
+    }
+
+    function applyHoverStateImmediate() {
+        for (let i = 0; i < segments.length; i++) {
+            const m = segments[i];
+            m.userData.hover = m.userData.hoverTarget || 0;
+            const h = m.userData.hover;
+            const radial = h * CONFIG.HOVER_POP_RADIAL;
+            m.position.x = m.userData.dirX * radial;
+            m.position.y = 0;
+            m.position.z = m.userData.dirZ * radial;
+            const s = 1 + h * CONFIG.HOVER_POP_SCALE;
+            m.scale.set(s, s, s);
+        }
+    }
 
     // --- Animation ---
     let rafId = null;
     let last = 0;
-    const _camLocal = new THREE.Vector3();
-    const _camWorld = new THREE.Vector3();
 
     function renderOnce() {
         renderer.render(scene, camera);
@@ -345,49 +513,55 @@ const RING_IMAGES = [
         // Keep hover in sync while spinning.
         updateHover();
 
+        // When cursor stops moving, gently relax the magnetic target back to rest.
+        // (This keeps the interaction feeling like a subtle magnetic nudge, not a fixed offset.)
+        if (magnetActive && (performance.now() - lastPointerMoveTime) > CONFIG.MAGNETIC_IDLE_RETURN_MS) {
+            const relax = Math.pow(CONFIG.MAGNETIC_TARGET_DECAY, dt / 16);
+            magnetTargetX *= relax;
+            magnetTargetY *= relax;
+            magnetTargetRotX *= relax;
+            magnetTargetRotZ *= relax;
+        }
+
+        // Magnetic follow with smooth damped easing (subtle weight/delay).
+        const magnetEase = 1 - Math.pow(1 - CONFIG.MAGNETIC_EASING, dt / 16);
+        applyMagnetic(magnetEase);
+
         // Smooth hover pop per segment (whole image moves as one rigid piece).
-        const lerp = 1 - Math.pow(0.84, dt / 16);
+        const hoverEase = 1 - Math.pow(1 - CONFIG.HOVER_EASING, dt / 16);
         for (let i = 0; i < segments.length; i++) {
             const m = segments[i];
             const target = m.userData.hoverTarget || 0;
-            m.userData.hover += (target - m.userData.hover) * lerp;
-            if (m.userData.hover < 0.001) m.userData.hover = 0;
+            m.userData.hover += (target - m.userData.hover) * hoverEase;
+            if (m.userData.hover < 0.0005) m.userData.hover = 0;
         }
-
-        // Camera direction in spinGroup local space (for a consistent "pop out" toward viewer).
-        camera.getWorldPosition(_camWorld);
-        _camLocal.copy(spinGroup.worldToLocal(_camWorld)).normalize();
 
         for (let i = 0; i < segments.length; i++) {
             const m = segments[i];
             const h = m.userData.hover;
 
-            // Disconnect/pop out as a rigid piece (no warp):
-            // - radial move separates it from the ring
-            // - camera-facing move makes it clearly "pop out" toward the viewer
-            const radial = h * 0.42;
-            const towardCam = h * 0.30;
-            m.position.x = m.userData.dirX * radial + _camLocal.x * towardCam;
-            m.position.y = m.userData.dirY * radial + _camLocal.y * towardCam;
-            m.position.z = _camLocal.z * towardCam;
+            // Subtle, refined pop-out (rigid, no warp): radial separation in ring plane.
+            const radial = h * CONFIG.HOVER_POP_RADIAL;
+            m.position.x = m.userData.dirX * radial;
+            m.position.y = 0;
+            m.position.z = m.userData.dirZ * radial;
 
-            // Uniform scale only (prevents warping).
-            const s = 1 + h * 0.045;
+            // Very slight uniform scale only (no distortion).
+            const s = 1 + h * CONFIG.HOVER_POP_SCALE;
             m.scale.set(s, s, s);
-            m.renderOrder = h > 0.02 ? 2 : 0;
         }
 
-        // Spin: base + decaying scroll boost (rotate around ring axis = Z for this wheel)
+        // Spin: base + decaying scroll boost (orbit around the wordmark)
         let spinVelocity = baseSpin + scrollBoost;
         spinVelocity = Math.max(-maxSpin, Math.min(maxSpin, spinVelocity));
-        spinGroup.rotation.z += spinVelocity * dt;
+        spinGroup.rotation.y += spinVelocity * dt;
 
         // Decay boost smoothly back to base.
-        scrollBoost *= Math.pow(0.94, dt / 16);
+        scrollBoost *= Math.pow(CONFIG.SCROLL_DECAY, dt / 16);
         if (Math.abs(scrollBoost) < 0.00001) scrollBoost = 0;
 
-        // Subtle idle bob
-        tiltGroup.position.y = Math.sin(time * 0.00045) * 0.05;
+        // Subtle idle bob (added on top of magnetic Y offset)
+        tiltGroup.position.y = CONFIG.RING_BASE_Y + magnetY + Math.sin(time * CONFIG.IDLE_BOB_SPEED) * CONFIG.IDLE_BOB_AMOUNT;
 
         renderer.render(scene, camera);
     }
@@ -406,10 +580,11 @@ const RING_IMAGES = [
     });
 
     if (prefersReduced) {
+        // Static frame for reduced-motion users (hover still updates via pointer events above).
         renderOnce();
     } else {
         rafId = requestAnimationFrame(animate);
     }
 
-    window.__ring = { scene, camera, renderer, segments, RING_IMAGES };
+    window.__ring = { scene, camera, renderer, segments, RING_IMAGES, CONFIG };
 })();
