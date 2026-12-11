@@ -28,12 +28,12 @@ const RING_IMAGES = [
 /* -------------------------------------------------------------------------- */
 const CONFIG = {
     // Ring geometry (world units)
-    RING_RADIUS: 3.55,          // Smaller = tighter orbit around the wordmark
-    RING_HEIGHT: 0.62,          // Ribbon thickness/height of the image band
+    RING_RADIUS: 2,          // Smaller = tighter orbit around the wordmark
+    RING_HEIGHT: 0.75,          // Ribbon thickness/height of the image band
     SEGMENTS_ARC: 28,           // Smoothness per image segment (higher = smoother, more polys)
 
     // Wordmark (flat 2D plane in 3D space)
-    WORDMARK_WIDTH: 6.9,        // Larger = more presence; balance with RING_RADIUS
+    WORDMARK_WIDTH: 8.9,        // Larger = more presence; balance with RING_RADIUS
     WORDMARK_Y: 0.0,            // Vertical offset of the wordmark
 
     // Base ring placement (anchored around the wordmark)
@@ -43,16 +43,16 @@ const CONFIG = {
 
     // Base tilt (radians) — Saturn-like diagonal orbital angle
     RING_TILT_X: 1.1,           // Main tilt into perspective (higher = more "edge-on" ellipse)
-    RING_TILT_Z: -0.36,         // Diagonal slant (more negative = stronger diagonal lean)
+    RING_TILT_Z: -0.86,         // Diagonal slant (more negative = stronger diagonal lean)
     RING_TILT_ORDER: "XZY",     // Rotation order; keep stable to avoid gimbal surprises
 
     // Magnetic mouse interaction (subtle, anchored)
-    MAGNETIC_MAX_POS_X: 0.16,   // Max horizontal shift toward cursor
+    MAGNETIC_MAX_POS_X: 0.56,   // Max horizontal shift toward cursor
     MAGNETIC_MAX_POS_Y: 0.10,   // Max vertical shift toward cursor
-    MAGNETIC_MAX_ROT_X: 0.06,   // Max tilt response (up/down) toward cursor
-    MAGNETIC_MAX_ROT_Z: 0.09,   // Max lean response (left/right) toward cursor
-    MAGNETIC_EASING: 0.045,     // Lower = heavier/slower (more weight), higher = snappier
-    MAGNETIC_IDLE_RETURN_MS: 140, // After cursor stops moving, start settling back
+    MAGNETIC_MAX_ROT_X: 0.6,   // Max tilt response (up/down) toward cursor
+    MAGNETIC_MAX_ROT_Z: 0.4,   // Max lean response (left/right) toward cursor
+    MAGNETIC_EASING: 0.085,     // Lower = heavier/slower (more weight), higher = snappier
+    MAGNETIC_IDLE_RETURN_MS: 800, // After cursor stops moving, start settling back
     MAGNETIC_TARGET_DECAY: 0.90,  // How quickly the magnetic target relaxes when idle
 
     // Spin / scroll
