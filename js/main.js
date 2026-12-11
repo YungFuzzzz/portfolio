@@ -1,9 +1,8 @@
-﻿/**
+/**
  * Image ring around the wordmark.
- * - One continuous ring mesh (single geometry) with an atlas texture.
- * - Shader-driven hover "pop" and smooth circular mapping.
- * - Vertical ring, slightly slanted/turned.
- * - Scroll speeds up spin; hover pops an image out.
+ * - Continuous vertical ring (slightly slanted) made of curved segments.
+ * - Each image is a whole segment that "disconnects" and pops out on hover.
+ * - Scroll speeds up spin. Smooth animations. Performance-minded.
  *
  * Add or remove image paths in RING_IMAGES to change the ring.
  */
@@ -22,11 +21,27 @@ const RING_IMAGES = [
     "assets/img/stapler.webp",
 ];
 
+// --- Fix: unregister stale service workers / caches from older versions ---
+// (Old caching files were removed; this prevents a stale SW from breaking refresh.)
+(function cleanupLegacySW() {
+    if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.getRegistrations().then((registrations) => {
+            registrations.forEach((r) => r.unregister());
+        }).catch(() => {});
+    }
+    if ("caches" in window) {
+        caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
+    }
+})();
+
 (function initImageRing() {
     const container = document.getElementById("ring-stage");
     if (!container || typeof THREE === "undefined") return;
 
     const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Disable Three.js internal cache so images are always fetched fresh.
+    THREE.Cache.enabled = false;
 
     // --- Renderer / Scene / Camera ---
     const scene = new THREE.Scene();
@@ -34,168 +49,130 @@ const RING_IMAGES = [
     camera.position.set(0, 0, 8);
     camera.lookAt(0, 0, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
 
     // --- Ring config ---
     const COUNT = RING_IMAGES.length;
-    const RADIUS = 3.15;     // ring radius (world units)
-    const HEIGHT = 1.1;      // ribbon height
-    const RADIAL_SEGMENTS = 180; // smooth circle
-    const TILE_H = 512;      // atlas tile resolution (perf-friendly)
+    const RADIUS = 3.15;       // ring radius
+    const HEIGHT = 1.1;        // ribbon height
+    const SEGMENTS_ARC = 24;   // segments per image arc (smooth, but light)
+    const GAP = 0.0;           // no gap: perfectly continuous ring; pop-out creates the disconnect
 
-    // Tile width based on the arc length per segment so images aren't stretched oddly
-    const circumference = 2 * Math.PI * RADIUS;
-    const segArc = circumference / COUNT;
-    const TILE_W = Math.round(TILE_H * (segArc / HEIGHT));
-
-    // --- Build atlas texture (single texture for the whole ring) ---
-    const atlasCanvas = document.createElement("canvas");
-    atlasCanvas.width = TILE_W * COUNT;
-    atlasCanvas.height = TILE_H;
-    const atlasCtx = atlasCanvas.getContext("2d");
-    atlasCtx.fillStyle = "#ececec";
-    atlasCtx.fillRect(0, 0, atlasCanvas.width, atlasCanvas.height);
-
-    const atlasTexture = new THREE.CanvasTexture(atlasCanvas);
-    atlasTexture.colorSpace = THREE.SRGBColorSpace;
-    atlasTexture.minFilter = THREE.LinearFilter;
-    atlasTexture.magFilter = THREE.LinearFilter;
-    atlasTexture.wrapS = THREE.ClampToEdgeWrapping;
-    atlasTexture.wrapT = THREE.ClampToEdgeWrapping;
-    atlasTexture.generateMipmaps = false; // canvas atlas; avoids power-of-two issues
-
-    function drawCover(ctx, img, x, y, w, h) {
-        const imgAspect = img.width / img.height;
-        const boxAspect = w / h;
-        let sx, sy, sw, sh;
-        if (imgAspect > boxAspect) {
-            sh = img.height;
-            sw = sh * boxAspect;
-            sx = (img.width - sw) / 2;
-            sy = 0;
-        } else {
-            sw = img.width;
-            sh = sw / boxAspect;
-            sx = 0;
-            sy = (img.height - sh) / 2;
-        }
-        ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
-    }
-
-    // Load images progressively into the atlas
-    RING_IMAGES.forEach((src, i) => {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = () => {
-            drawCover(atlasCtx, img, i * TILE_W, 0, TILE_W, TILE_H);
-            atlasTexture.needsUpdate = true;
-            if (prefersReduced) renderOnce();
-        };
-        img.onerror = () => {
-            // leave placeholder tile
-        };
-        img.src = src;
-    });
-
-    // --- Geometry: one continuous cylinder/ribbon (open-ended) ---
-    // Default cylinder axis is Y: a standing vertical ring.
-    // Camera sees the front arc (z>0) in front of the wordmark and back arc behind it.
-    const geometry = new THREE.CylinderGeometry(
-        RADIUS, RADIUS, HEIGHT,
-        RADIAL_SEGMENTS, 1, true
-    );
-
-    // --- Shader material (single part, continuous mapping + hover pop) ---
-    const uniforms = {
-        uMap: { value: atlasTexture },
-        uHoverIndex: { value: -1.0 },
-        uHoverAmount: { value: 0.0 },
-        uCount: { value: COUNT },
-        uOpacity: { value: 1.0 },
-    };
-
-    const material = new THREE.ShaderMaterial({
-        uniforms,
-        transparent: true,
-        side: THREE.DoubleSide,
-        depthWrite: true,
-        vertexShader: `
-            uniform float uHoverIndex;
-            uniform float uHoverAmount;
-            uniform float uCount;
-            varying vec2 vUv;
-            varying vec3 vNormalW;
-            varying vec3 vPosW;
-
-            void main() {
-                vUv = uv;
-                vec3 pos = position;
-
-                // Which segment is this vertex in? uv.x spans the full circle [0,1).
-                float segF = uv.x * uCount;
-                float segIndex = floor(mod(segF + uCount, uCount));
-
-                // Smooth hover displacement for the hovered segment.
-                float hover = 0.0;
-                if (uHoverIndex >= -0.5) {
-                    // Distance in segment units from hovered segment center
-                    float center = uHoverIndex + 0.5;
-                    float d = abs(segF - center);
-                    // handle wrap-around seam
-                    d = min(d, uCount - d);
-                    // soft falloff across the segment (0 at center, ~0.6 at edges)
-                    float t = clamp(1.0 - d * 1.4, 0.0, 1.0);
-                    hover = smoothstep(0.0, 1.0, t) * uHoverAmount;
-                }
-
-                // Push outward along normal (radial) for a clean pop-out.
-                pos += normal * hover * 0.38;
-
-                vec4 worldPos = modelMatrix * vec4(pos, 1.0);
-                vPosW = worldPos.xyz;
-                vNormalW = normalize(mat3(modelMatrix) * normal);
-
-                gl_Position = projectionMatrix * viewMatrix * worldPos;
-            }
-        `,
-        fragmentShader: `
-            uniform sampler2D uMap;
-            uniform float uOpacity;
-            varying vec2 vUv;
-            varying vec3 vNormalW;
-            varying vec3 vPosW;
-
-            void main() {
-                vec4 tex = texture2D(uMap, vUv);
-
-                // Subtle depth shading so the ring reads as a 3D circle.
-                vec3 N = normalize(vNormalW);
-                vec3 V = normalize(cameraPosition - vPosW);
-                float ndv = abs(dot(N, V));
-                float shade = 0.72 + 0.28 * pow(ndv, 0.6);
-
-                gl_FragColor = vec4(tex.rgb * shade, tex.a * uOpacity);
-            }
-        `,
-    });
-
-    const ringMesh = new THREE.Mesh(geometry, material);
-
-    // --- Groups: tilt (static) -> spin (animated) -> mesh ---
+    // --- Groups: tilt (static) -> spin (animated) ---
     const tiltGroup = new THREE.Group();
-    // Vertical wheel, slightly slanted/turned so it feels 3D around the wordmark.
-    tiltGroup.rotation.x = 0.42;   // tilt back
-    tiltGroup.rotation.y = -0.38;  // turned a bit
+    // Vertical ring, slightly slanted/turned.
+    tiltGroup.rotation.x = 0.42;
+    tiltGroup.rotation.y = -0.38;
     scene.add(tiltGroup);
 
     const spinGroup = new THREE.Group();
     tiltGroup.add(spinGroup);
-    spinGroup.add(ringMesh);
 
-    // --- Wordmark in 3D (so ring can pass in front/behind) ---
+    // --- Build continuous ring from curved segments ---
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin("anonymous");
+
+    const segments = []; // { mesh, hover, dirX, dirY }
+
+    function makePlaceholderTexture() {
+        const c = document.createElement("canvas");
+        c.width = 8;
+        c.height = 8;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#e9e9e9";
+        ctx.fillRect(0, 0, 8, 8);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+    }
+
+    for (let i = 0; i < COUNT; i++) {
+        const thetaLength = (Math.PI * 2) / COUNT - GAP;
+        const thetaStart = i * ((Math.PI * 2) / COUNT) + GAP / 2;
+
+        // Curved segment (part of a cylinder) => smooth, continuous circle.
+        // Default cylinder axis is Y. Rotate so axis becomes Z (a vertical wheel facing camera).
+        const geo = new THREE.CylinderGeometry(
+            RADIUS, RADIUS, HEIGHT,
+            SEGMENTS_ARC, 1, true,
+            thetaStart, thetaLength
+        );
+        geo.rotateX(Math.PI / 2);
+
+        // Compute the true radial outward direction from the segment geometry
+        // (avoids angle convention mismatches across Three.js versions).
+        // After rotation the ring lies in the XY plane, so radial is in XY.
+        const posAttr = geo.attributes.position;
+        let cx = 0;
+        let cy = 0;
+        const vCount = posAttr.count;
+        for (let v = 0; v < vCount; v++) {
+            cx += posAttr.getX(v);
+            cy += posAttr.getY(v);
+        }
+        cx /= vCount;
+        cy /= vCount;
+        const len = Math.hypot(cx, cy) || 1;
+
+        const mat = new THREE.MeshBasicMaterial({
+            map: makePlaceholderTexture(),
+            side: THREE.DoubleSide,
+            transparent: false,
+        });
+
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.userData.index = i;
+        mesh.userData.dirX = cx / len;
+        mesh.userData.dirY = cy / len;
+        mesh.userData.hover = 0;
+        mesh.userData.hoverTarget = 0;
+        spinGroup.add(mesh);
+        segments.push(mesh);
+
+        // Load image texture with cache-busting to avoid stale/cached images.
+        const src = RING_IMAGES[i] + (RING_IMAGES[i].includes("?") ? "&" : "?") + "_cb=" + Date.now() + "_" + i;
+        loader.load(
+            src,
+            (tex) => {
+                tex.colorSpace = THREE.SRGBColorSpace;
+                tex.minFilter = THREE.LinearFilter;
+                tex.magFilter = THREE.LinearFilter;
+                tex.wrapS = THREE.ClampToEdgeWrapping;
+                tex.wrapT = THREE.ClampToEdgeWrapping;
+                tex.generateMipmaps = false;
+
+                // This segment's UVs span 0..1 across its own arc, so cover-fit within that range.
+                const img = tex.image;
+                if (img && img.width && img.height) {
+                    const segArcLen = thetaLength * RADIUS;
+                    const segAspect = segArcLen / HEIGHT;
+                    const imgAspect = img.width / img.height;
+                    if (imgAspect > segAspect) {
+                        // image wider: crop sides
+                        const s = segAspect / imgAspect;
+                        tex.repeat.set(s, 1);
+                        tex.offset.set((1 - s) / 2, 0);
+                    } else {
+                        // image taller: crop top/bottom
+                        const s = imgAspect / segAspect;
+                        tex.repeat.set(1, s);
+                        tex.offset.set(0, (1 - s) / 2);
+                    }
+                }
+
+                mat.map = tex;
+                mat.needsUpdate = true;
+                if (prefersReduced) renderOnce();
+            },
+            undefined,
+            () => { /* keep placeholder */ }
+        );
+    }
+
+    // --- Wordmark in 3D (so ring wraps in front/behind) ---
     const wordmarkGroup = new THREE.Group();
     scene.add(wordmarkGroup);
 
@@ -207,7 +184,6 @@ const RING_IMAGES = [
             const w = 5.6;
             const h = w / aspect;
 
-            // Render SVG to canvas for crisp texture.
             const canvas = document.createElement("canvas");
             const s = 2;
             canvas.width = Math.round(img.naturalWidth * s);
@@ -234,7 +210,6 @@ const RING_IMAGES = [
             mesh.position.set(0, 0, 0);
             wordmarkGroup.add(mesh);
 
-            // Hide DOM wordmark once 3D version is ready.
             const dom = document.querySelector(".wordmark-wrap");
             if (dom) dom.style.opacity = "0";
             if (prefersReduced) renderOnce();
@@ -243,7 +218,8 @@ const RING_IMAGES = [
             const dom = document.querySelector(".wordmark-wrap");
             if (dom) dom.style.opacity = "1";
         };
-        img.src = "assets/wordmark.svg";
+        // cache-bust wordmark too
+        img.src = "assets/wordmark.svg?_cb=" + Date.now();
     }
     addWordmark();
 
@@ -264,12 +240,10 @@ const RING_IMAGES = [
         camera.lookAt(0, 0, 0);
     }
 
-    // --- Hover detection (raycast against the single ring mesh) ---
+    // --- Hover detection (raycast segments) ---
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    let hoveredIndex = -1;
-    let hoverAmount = 0;
-    let hoverTarget = 0;
+    let hovered = null;
     let hasPointer = false;
     let lastPointerX = 0;
     let lastPointerY = 0;
@@ -280,55 +254,74 @@ const RING_IMAGES = [
         hasPointer = true;
     }
 
-    function updateHoverFromPointer() {
+    function clearHoverState() {
+        for (let i = 0; i < segments.length; i++) segments[i].userData.hoverTarget = 0;
+        hovered = null;
+        renderer.domElement.style.cursor = "default";
+    }
+
+    function clearHover() {
+        hasPointer = false;
+        clearHoverState();
+    }
+
+    function updateHover() {
         if (!hasPointer) {
-            hoverTarget = 0;
+            clearHoverState();
             return;
         }
+
         const rect = renderer.domElement.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         pointer.x = ((lastPointerX - rect.left) / rect.width) * 2 - 1;
         pointer.y = -((lastPointerY - rect.top) / rect.height) * 2 + 1;
 
+        // Raycast against base (non-popped) positions for stable hit-testing.
+        // This prevents flicker/wrong selection when a segment moves outward.
+        const saved = new Array(segments.length);
+        for (let i = 0; i < segments.length; i++) {
+            const s = segments[i];
+            saved[i] = { x: s.position.x, y: s.position.y, z: s.position.z, sx: s.scale.x, sy: s.scale.y, sz: s.scale.z };
+            s.position.set(0, 0, 0);
+            s.scale.set(1, 1, 1);
+        }
+        spinGroup.updateMatrixWorld(true);
+
         raycaster.setFromCamera(pointer, camera);
-        const hits = raycaster.intersectObject(ringMesh, false);
-        if (hits.length > 0 && hits[0].uv) {
-            const u = hits[0].uv.x;
-            // Map uv.x to segment index (atlas is laid out in order along u).
-            let idx = Math.floor(u * COUNT);
-            if (idx < 0) idx = 0;
-            if (idx >= COUNT) idx = COUNT - 1;
-            hoveredIndex = idx;
-            hoverTarget = 1;
+        const hits = raycaster.intersectObjects(segments, false);
+
+        // Restore positions/scales
+        for (let i = 0; i < segments.length; i++) {
+            const s = segments[i];
+            const p = saved[i];
+            s.position.set(p.x, p.y, p.z);
+            s.scale.set(p.sx, p.sy, p.sz);
+        }
+        spinGroup.updateMatrixWorld(true);
+
+        if (hits.length > 0) {
+            const hit = hits[0].object;
+            for (let i = 0; i < segments.length; i++) segments[i].userData.hoverTarget = 0;
+            hovered = hit;
+            hovered.userData.hoverTarget = 1;
             renderer.domElement.style.cursor = "pointer";
         } else {
-            hoverTarget = 0;
-            renderer.domElement.style.cursor = "default";
+            clearHoverState();
         }
     }
 
-    function clearHover() {
-        hasPointer = false;
-        hoverTarget = 0;
-        renderer.domElement.style.cursor = "default";
-    }
-
-    // Use pointer events on the canvas/container.
     renderer.domElement.style.pointerEvents = "auto";
     renderer.domElement.addEventListener("pointermove", (e) => {
         setPointer(e.clientX, e.clientY);
-        updateHoverFromPointer();
     });
     renderer.domElement.addEventListener("pointerleave", clearHover);
 
     // --- Scroll to speed up spin ---
-    let spinVelocity = 0.00018;        // base radians per ms
     const baseSpin = 0.00018;
     const maxSpin = 0.0035;
     let scrollBoost = 0;
 
     window.addEventListener("wheel", (e) => {
-        // Add boost based on scroll delta; direction follows scroll.
         const delta = Math.max(-120, Math.min(120, e.deltaY || 0));
         scrollBoost += delta * 0.0000025;
         scrollBoost = Math.max(-0.003, Math.min(0.003, scrollBoost));
@@ -337,6 +330,8 @@ const RING_IMAGES = [
     // --- Animation ---
     let rafId = null;
     let last = 0;
+    const _camLocal = new THREE.Vector3();
+    const _camWorld = new THREE.Vector3();
 
     function renderOnce() {
         renderer.render(scene, camera);
@@ -344,30 +339,50 @@ const RING_IMAGES = [
 
     function animate(time) {
         rafId = requestAnimationFrame(animate);
-        const dt = last ? Math.min(48, time - last) : 16; // clamp for tab-jumps
+        const dt = last ? Math.min(48, time - last) : 16;
         last = time;
 
-        // Re-evaluate hover so the pop tracks the segment as the ring spins.
-        updateHoverFromPointer();
+        // Keep hover in sync while spinning.
+        updateHover();
 
-        // Smooth hover amount
-        const hoverLerp = 1 - Math.pow(0.86, dt / 16);
-        hoverAmount += (hoverTarget - hoverAmount) * hoverLerp;
-        if (hoverAmount < 0.001) {
-            hoverAmount = 0;
-            if (hoverTarget === 0) hoveredIndex = -1;
+        // Smooth hover pop per segment (whole image moves as one rigid piece).
+        const lerp = 1 - Math.pow(0.84, dt / 16);
+        for (let i = 0; i < segments.length; i++) {
+            const m = segments[i];
+            const target = m.userData.hoverTarget || 0;
+            m.userData.hover += (target - m.userData.hover) * lerp;
+            if (m.userData.hover < 0.001) m.userData.hover = 0;
         }
-        uniforms.uHoverAmount.value = hoverAmount;
-        uniforms.uHoverIndex.value = hoveredIndex;
 
-        // Spin: base + decaying scroll boost
-        spinVelocity = baseSpin + scrollBoost;
-        // clamp
-        if (spinVelocity > maxSpin) spinVelocity = maxSpin;
-        if (spinVelocity < -maxSpin) spinVelocity = -maxSpin;
-        spinGroup.rotation.y += spinVelocity * dt;
+        // Camera direction in spinGroup local space (for a consistent "pop out" toward viewer).
+        camera.getWorldPosition(_camWorld);
+        _camLocal.copy(spinGroup.worldToLocal(_camWorld)).normalize();
 
-        // Decay boost back toward 0 smoothly
+        for (let i = 0; i < segments.length; i++) {
+            const m = segments[i];
+            const h = m.userData.hover;
+
+            // Disconnect/pop out as a rigid piece (no warp):
+            // - radial move separates it from the ring
+            // - camera-facing move makes it clearly "pop out" toward the viewer
+            const radial = h * 0.42;
+            const towardCam = h * 0.30;
+            m.position.x = m.userData.dirX * radial + _camLocal.x * towardCam;
+            m.position.y = m.userData.dirY * radial + _camLocal.y * towardCam;
+            m.position.z = _camLocal.z * towardCam;
+
+            // Uniform scale only (prevents warping).
+            const s = 1 + h * 0.045;
+            m.scale.set(s, s, s);
+            m.renderOrder = h > 0.02 ? 2 : 0;
+        }
+
+        // Spin: base + decaying scroll boost (rotate around ring axis = Z for this wheel)
+        let spinVelocity = baseSpin + scrollBoost;
+        spinVelocity = Math.max(-maxSpin, Math.min(maxSpin, spinVelocity));
+        spinGroup.rotation.z += spinVelocity * dt;
+
+        // Decay boost smoothly back to base.
         scrollBoost *= Math.pow(0.94, dt / 16);
         if (Math.abs(scrollBoost) < 0.00001) scrollBoost = 0;
 
@@ -380,7 +395,7 @@ const RING_IMAGES = [
     resize();
     window.addEventListener("resize", resize);
 
-    // Pause when tab hidden to save perf
+    // Pause when tab hidden to save perf.
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
             if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
@@ -396,9 +411,5 @@ const RING_IMAGES = [
         rafId = requestAnimationFrame(animate);
     }
 
-    // Expose for debugging/tweaking
-    window.__ring = {
-        scene, camera, renderer, ringMesh, uniforms,
-        setImages: (arr) => console.log("Update RING_IMAGES in js/main.js and reload.", arr),
-    };
+    window.__ring = { scene, camera, renderer, segments, RING_IMAGES };
 })();
