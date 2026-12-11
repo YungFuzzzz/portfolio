@@ -1,486 +1,404 @@
-const galleryItems = [...document.querySelectorAll(".work figure")];
-const lightbox = document.querySelector(".lightbox");
-const lightboxStage = document.querySelector(".lightbox-stage");
-const lightboxImage = document.querySelector(".lightbox-image");
-const lightboxVideo = document.querySelector(".lightbox-video");
-const lightboxCaption = document.querySelector(".lightbox-caption");
-const closeButton = document.querySelector(".lightbox-close");
-const previousButton = document.querySelector(".lightbox-prev");
-const nextButton = document.querySelector(".lightbox-next");
-const pageOverlay = document.querySelector(".page-overlay");
-const work = document.querySelector(".work");
-const pageContents = [...document.querySelectorAll("[data-page-content]")];
-const pageNavigations = [...document.querySelectorAll("[data-page-navigation]")];
+﻿/**
+ * Image ring around the wordmark.
+ * - One continuous ring mesh (single geometry) with an atlas texture.
+ * - Shader-driven hover "pop" and smooth circular mapping.
+ * - Vertical ring, slightly slanted/turned.
+ * - Scroll speeds up spin; hover pops an image out.
+ *
+ * Add or remove image paths in RING_IMAGES to change the ring.
+ */
+const RING_IMAGES = [
+    "assets/img/3xl.webp",
+    "assets/img/stapler.webp",
+    "assets/img/orsay.webp",
+    "assets/img/monday.webp",
+    "assets/img/10xl.webp",
+    "assets/img/3xl.webp",
+    "assets/img/stapler.webp",
+    "assets/img/orsay.webp",
+    "assets/img/monday.webp",
+    "assets/img/10xl.webp",
+    "assets/img/3xl.webp",
+    "assets/img/stapler.webp",
+];
 
-// Add an article with data-page-content to create its links in both menus.
-pageContents.forEach((content) => {
-    const pageName = content.dataset.pageContent;
-    const pageTitle = content.dataset.pageTitle || pageName;
+(function initImageRing() {
+    const container = document.getElementById("ring-stage");
+    if (!container || typeof THREE === "undefined") return;
 
-    pageNavigations.forEach((navigation) => {
-        const item = document.createElement("li");
-        const link = document.createElement("a");
-        link.href = `#${pageName}`;
-        link.dataset.page = pageName;
-        link.textContent = pageTitle;
-        item.append(link);
-        navigation.append(item);
-    });
-});
+    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const pageLinks = [...document.querySelectorAll("[data-page]")];
-const pageCloseButton = document.querySelector(".page-overlay__close");
-const mobileMenuButton = document.querySelector(".mobile-menu-button");
-const mobileMenuHome = document.querySelector(".page-overlay__home");
-const mobileViewport = window.matchMedia("(max-width: 699px)");
+    // --- Renderer / Scene / Camera ---
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(0, 0, 8);
+    camera.lookAt(0, 0, 0);
 
-galleryItems.forEach((item) => {
-    const image = item.querySelector("img");
-    if (!image) return;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    container.appendChild(renderer.domElement);
 
-    const markLoaded = () => item.classList.add("is-loaded");
-    image.addEventListener("load", markLoaded, { once: true });
-    image.addEventListener("error", () => item.classList.add("has-error"), { once: true });
-    if (image.complete) {
-        image.naturalWidth ? markLoaded() : item.classList.add("has-error");
-    }
-});
-mobileMenuButton.disabled = !mobileViewport.matches;
-let activeImage = 0;
-let pointerStartX = 0;
-let pointerStartY = 0;
-let pointerDragging = false;
-let pointerAxisLocked = false;
-let openingImage = null;
-let imageAnimation = null;
-let swipeAnimationTimeout = null;
-let activeMediaType = "image";
-let overlayAnimation = null;
-let imageLoadToken = 0;
+    // --- Ring config ---
+    const COUNT = RING_IMAGES.length;
+    const RADIUS = 3.15;     // ring radius (world units)
+    const HEIGHT = 1.1;      // ribbon height
+    const RADIAL_SEGMENTS = 180; // smooth circle
+    const TILE_H = 512;      // atlas tile resolution (perf-friendly)
 
-function animateOverlayIn(content) {
-    if (!window.gsap) {
-        return;
-    }
+    // Tile width based on the arc length per segment so images aren't stretched oddly
+    const circumference = 2 * Math.PI * RADIUS;
+    const segArc = circumference / COUNT;
+    const TILE_W = Math.round(TILE_H * (segArc / HEIGHT));
 
-    if (overlayAnimation) {
-        overlayAnimation.kill();
-    }
+    // --- Build atlas texture (single texture for the whole ring) ---
+    const atlasCanvas = document.createElement("canvas");
+    atlasCanvas.width = TILE_W * COUNT;
+    atlasCanvas.height = TILE_H;
+    const atlasCtx = atlasCanvas.getContext("2d");
+    atlasCtx.fillStyle = "#ececec";
+    atlasCtx.fillRect(0, 0, atlasCanvas.width, atlasCanvas.height);
 
-    window.gsap.set(pageOverlay, { opacity: 0 });
-    window.gsap.set(content, { opacity: 0, y: 24 });
-    overlayAnimation = window.gsap.timeline()
-        .to(pageOverlay, { opacity: 1, duration: 0.45, ease: "power2.out" })
-        .to(content, { opacity: 1, y: 0, duration: 0.65, ease: "power3.out" }, "-=0.2");
-}
+    const atlasTexture = new THREE.CanvasTexture(atlasCanvas);
+    atlasTexture.colorSpace = THREE.SRGBColorSpace;
+    atlasTexture.minFilter = THREE.LinearFilter;
+    atlasTexture.magFilter = THREE.LinearFilter;
+    atlasTexture.wrapS = THREE.ClampToEdgeWrapping;
+    atlasTexture.wrapT = THREE.ClampToEdgeWrapping;
+    atlasTexture.generateMipmaps = false; // canvas atlas; avoids power-of-two issues
 
-function openPage(pageName) {
-    const activeContent = pageContents.find((content) => content.dataset.pageContent === pageName);
-    if (!activeContent) return;
-
-    mobileMenuHome.style.display = "none";
-    pageContents.forEach((content) => {
-        content.classList.toggle("is-active", content.dataset.pageContent === pageName);
-    });
-    pageOverlay.classList.add("is-open");
-    work.classList.add("page-open");
-    pageOverlay.setAttribute("aria-hidden", "false");
-    pageOverlay.scrollTop = 0;
-    document.body.style.overflow = "hidden";
-    animateOverlayIn(activeContent);
-}
-
-function openMobileMenu() {
-    mobileMenuHome.style.display = "block";
-    pageContents.forEach((content) => content.classList.remove("is-active"));
-    pageOverlay.classList.add("is-open");
-    work.classList.add("page-open");
-    pageOverlay.setAttribute("aria-hidden", "false");
-    mobileMenuButton.setAttribute("aria-expanded", "true");
-    document.body.style.overflow = "hidden";
-    animateOverlayIn(mobileMenuHome);
-    pageCloseButton.focus();
-}
-
-function closePage() {
-    if (!pageOverlay.classList.contains("is-open")) {
-        return;
-    }
-
-    if (overlayAnimation) {
-        overlayAnimation.kill();
-    }
-
-    if (!window.gsap) {
-        finishClosePage();
-        return;
-    }
-
-    overlayAnimation = window.gsap.timeline({
-        onComplete: finishClosePage
-    }).to(pageOverlay, { opacity: 0, duration: 0.3, ease: "power2.in" });
-}
-
-function finishClosePage() {
-    mobileMenuHome.style.display = "none";
-    pageContents.forEach((content) => content.classList.remove("is-active"));
-    pageOverlay.classList.remove("is-open");
-    work.classList.remove("page-open");
-    pageOverlay.setAttribute("aria-hidden", "true");
-    mobileMenuButton.setAttribute("aria-expanded", "false");
-    document.body.style.overflow = "";
-    pageOverlay.style.opacity = "";
-}
-
-pageLinks.forEach((link) => {
-    link.addEventListener("click", (event) => {
-        event.preventDefault();
-
-        if (link.dataset.page === "projects") {
-            closePage();
-            return;
+    function drawCover(ctx, img, x, y, w, h) {
+        const imgAspect = img.width / img.height;
+        const boxAspect = w / h;
+        let sx, sy, sw, sh;
+        if (imgAspect > boxAspect) {
+            sh = img.height;
+            sw = sh * boxAspect;
+            sx = (img.width - sw) / 2;
+            sy = 0;
+        } else {
+            sw = img.width;
+            sh = sw / boxAspect;
+            sx = 0;
+            sy = (img.height - sh) / 2;
         }
+        ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+    }
 
-        openPage(link.dataset.page);
+    // Load images progressively into the atlas
+    RING_IMAGES.forEach((src, i) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+            drawCover(atlasCtx, img, i * TILE_W, 0, TILE_W, TILE_H);
+            atlasTexture.needsUpdate = true;
+            if (prefersReduced) renderOnce();
+        };
+        img.onerror = () => {
+            // leave placeholder tile
+        };
+        img.src = src;
     });
-});
 
-pageCloseButton.addEventListener("click", closePage);
-pageOverlay.addEventListener("click", (event) => {
-    event.stopPropagation();
+    // --- Geometry: one continuous cylinder/ribbon (open-ended) ---
+    // Default cylinder axis is Y: a standing vertical ring.
+    // Camera sees the front arc (z>0) in front of the wordmark and back arc behind it.
+    const geometry = new THREE.CylinderGeometry(
+        RADIUS, RADIUS, HEIGHT,
+        RADIAL_SEGMENTS, 1, true
+    );
 
-    if (event.target === pageOverlay) {
-        closePage();
-    }
-});
-mobileMenuButton.addEventListener("click", (event) => {
-    event.stopPropagation();
-});
-document.addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-
-    if (
-        pageOverlay.classList.contains("is-open") &&
-        target &&
-        !pageOverlay.contains(target) &&
-        !mobileMenuButton.contains(target) &&
-        !target.closest("[data-page]")
-    ) {
-        closePage();
-    }
-});
-if (mobileViewport.matches) {
-    mobileMenuButton.addEventListener("click", openMobileMenu);
-}
-
-function getMediaType(item) {
-    return item.dataset.mediaType || "image";
-}
-
-function stopVideo() {
-    lightboxVideo.pause();
-    lightboxVideo.removeAttribute("src");
-    lightboxVideo.load();
-}
-
-function hideLightboxMedia() {
-    imageLoadToken += 1;
-    lightboxImage.hidden = true;
-    lightboxVideo.hidden = true;
-    stopVideo();
-}
-
-function updateLightboxCaption(item) {
-    lightboxCaption.replaceChildren();
-    const caption = item.querySelector("figcaption");
-
-    if (caption) {
-        lightboxCaption.append(caption.cloneNode(true));
-    }
-}
-
-function positionLightboxCaption() {
-    if (!lightboxCaption.textContent.trim()) {
-        return;
-    }
-
-    const mediaWidth = activeMediaType === "video" ? lightboxVideo.videoWidth : lightboxImage.naturalWidth;
-    const mediaHeight = activeMediaType === "video" ? lightboxVideo.videoHeight : lightboxImage.naturalHeight;
-    const stageRect = lightboxStage.getBoundingClientRect();
-
-    if (!mediaWidth || !mediaHeight) {
-        lightboxCaption.style.top = `${stageRect.bottom + 8}px`;
-        return;
-    }
-
-    const mediaRatio = mediaWidth / mediaHeight;
-    const renderedHeight = Math.min(stageRect.height, stageRect.width / mediaRatio);
-    const renderedBottom = stageRect.top + (stageRect.height - renderedHeight) / 2 + renderedHeight;
-    lightboxCaption.style.top = `${renderedBottom + 8}px`;
-}
-
-hideLightboxMedia();
-
-function showMedia(index) {
-    if (swipeAnimationTimeout) {
-        window.clearTimeout(swipeAnimationTimeout);
-        swipeAnimationTimeout = null;
-    }
-
-    lightboxStage.style.transition = "";
-    lightboxStage.style.transform = "";
-    lightboxStage.classList.remove("is-dragging");
-    activeImage = (index + galleryItems.length) % galleryItems.length;
-    const item = galleryItems[activeImage];
-    const type = getMediaType(item);
-
-    activeMediaType = type;
-    lightbox.classList.remove("is-loading", "has-error");
-    hideLightboxMedia();
-    updateLightboxCaption(item);
-
-    if (type === "video") {
-        const video = item.querySelector("video");
-        if (!video) {
-            throw new Error("A video media item must contain a video element.");
-        }
-
-        const source = window.portfolioMedia.activateVideo(video);
-        const preview = item.querySelector(".video-preview");
-        lightboxVideo.src = video.currentSrc || source;
-        lightboxVideo.poster = video.poster || preview?.currentSrc || preview?.src || "";
-        lightboxVideo.hidden = false;
-        lightboxVideo.play().catch(() => {});
-        requestAnimationFrame(positionLightboxCaption);
-        return;
-    }
-
-    const image = item.querySelector("img");
-    if (!image) {
-        throw new Error("An image media item must contain an image element.");
-    }
-
-    const source = image.dataset.fullSrc || image.currentSrc || image.src;
-    const currentImageLoadToken = imageLoadToken;
-    lightboxImage.hidden = true;
-    lightboxImage.removeAttribute("src");
-    lightboxImage.alt = image.alt;
-    lightboxImage.onload = () => {
-        if (currentImageLoadToken !== imageLoadToken) return;
-        lightbox.classList.remove("is-loading", "has-error");
-        lightboxImage.hidden = false;
-        requestAnimationFrame(positionLightboxCaption);
+    // --- Shader material (single part, continuous mapping + hover pop) ---
+    const uniforms = {
+        uMap: { value: atlasTexture },
+        uHoverIndex: { value: -1.0 },
+        uHoverAmount: { value: 0.0 },
+        uCount: { value: COUNT },
+        uOpacity: { value: 1.0 },
     };
-    lightboxImage.onerror = () => {
-        if (currentImageLoadToken !== imageLoadToken) return;
-        lightbox.classList.remove("is-loading");
-        lightbox.classList.add("has-error");
-    };
-    lightbox.classList.add("is-loading");
-    lightboxImage.src = source;
-}
 
-function openLightbox(index) {
-    openingImage = galleryItems[index].querySelector("button");
-    showMedia(index);
-    lightbox.classList.add("is-open");
-    lightbox.setAttribute("aria-hidden", "false");
-    document.body.style.overflow = "hidden";
-    closeButton.focus();
+    const material = new THREE.ShaderMaterial({
+        uniforms,
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: true,
+        vertexShader: `
+            uniform float uHoverIndex;
+            uniform float uHoverAmount;
+            uniform float uCount;
+            varying vec2 vUv;
+            varying vec3 vNormalW;
+            varying vec3 vPosW;
 
-    requestAnimationFrame(() => {
-        const sourceRect = openingImage.getBoundingClientRect();
-        const targetRect = lightboxStage.getBoundingClientRect();
-        const sourceCenterX = sourceRect.left + sourceRect.width / 2;
-        const sourceCenterY = sourceRect.top + sourceRect.height / 2;
-        const targetCenterX = targetRect.left + targetRect.width / 2;
-        const targetCenterY = targetRect.top + targetRect.height / 2;
-        const scale = sourceRect.width / targetRect.width;
-        const translateX = sourceCenterX - targetCenterX;
-        const translateY = sourceCenterY - targetCenterY;
+            void main() {
+                vUv = uv;
+                vec3 pos = position;
 
-        imageAnimation = activeMediaType === "image" ? lightboxImage.animate([
-            {
-                opacity: 0,
-                transform: `translate(${translateX}px, ${translateY}px) scale(${scale})`
-            },
-            {
-                opacity: 1,
-                transform: "translate(0, 0) scale(1)"
+                // Which segment is this vertex in? uv.x spans the full circle [0,1).
+                float segF = uv.x * uCount;
+                float segIndex = floor(mod(segF + uCount, uCount));
+
+                // Smooth hover displacement for the hovered segment.
+                float hover = 0.0;
+                if (uHoverIndex >= -0.5) {
+                    // Distance in segment units from hovered segment center
+                    float center = uHoverIndex + 0.5;
+                    float d = abs(segF - center);
+                    // handle wrap-around seam
+                    d = min(d, uCount - d);
+                    // soft falloff across the segment (0 at center, ~0.6 at edges)
+                    float t = clamp(1.0 - d * 1.4, 0.0, 1.0);
+                    hover = smoothstep(0.0, 1.0, t) * uHoverAmount;
+                }
+
+                // Push outward along normal (radial) for a clean pop-out.
+                pos += normal * hover * 0.38;
+
+                vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+                vPosW = worldPos.xyz;
+                vNormalW = normalize(mat3(modelMatrix) * normal);
+
+                gl_Position = projectionMatrix * viewMatrix * worldPos;
             }
-        ], {
-            duration: 500,
-            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-            fill: "forwards"
-        }) : null;
+        `,
+        fragmentShader: `
+            uniform sampler2D uMap;
+            uniform float uOpacity;
+            varying vec2 vUv;
+            varying vec3 vNormalW;
+            varying vec3 vPosW;
+
+            void main() {
+                vec4 tex = texture2D(uMap, vUv);
+
+                // Subtle depth shading so the ring reads as a 3D circle.
+                vec3 N = normalize(vNormalW);
+                vec3 V = normalize(cameraPosition - vPosW);
+                float ndv = abs(dot(N, V));
+                float shade = 0.72 + 0.28 * pow(ndv, 0.6);
+
+                gl_FragColor = vec4(tex.rgb * shade, tex.a * uOpacity);
+            }
+        `,
     });
-}
 
-function closeLightbox() {
-    if (openingImage && activeMediaType === "image") {
-        const sourceRect = openingImage.getBoundingClientRect();
-        const targetRect = lightboxStage.getBoundingClientRect();
-        const sourceCenterX = sourceRect.left + sourceRect.width / 2;
-        const sourceCenterY = sourceRect.top + sourceRect.height / 2;
-        const targetCenterX = targetRect.left + targetRect.width / 2;
-        const targetCenterY = targetRect.top + targetRect.height / 2;
-        const scale = sourceRect.width / targetRect.width;
-        const translateX = sourceCenterX - targetCenterX;
-        const translateY = sourceCenterY - targetCenterY;
+    const ringMesh = new THREE.Mesh(geometry, material);
 
-        if (imageAnimation) {
-            imageAnimation.cancel();
-        }
+    // --- Groups: tilt (static) -> spin (animated) -> mesh ---
+    const tiltGroup = new THREE.Group();
+    // Vertical wheel, slightly slanted/turned so it feels 3D around the wordmark.
+    tiltGroup.rotation.x = 0.42;   // tilt back
+    tiltGroup.rotation.y = -0.38;  // turned a bit
+    scene.add(tiltGroup);
 
-        imageAnimation = lightboxImage.animate([
-            {
-                opacity: 1,
-                transform: "translate(0, 0) scale(1)"
-            },
-            {
-                opacity: 0,
-                transform: `translate(${translateX}px, ${translateY}px) scale(${scale})`
-            }
-        ], {
-            duration: 400,
-            easing: "cubic-bezier(0.64, 0, 0.78, 0)",
-            fill: "forwards"
-        });
+    const spinGroup = new THREE.Group();
+    tiltGroup.add(spinGroup);
+    spinGroup.add(ringMesh);
 
-        imageAnimation.finished.then(() => {
-            lightbox.classList.remove("is-open");
-            lightboxImage.style.transform = "";
-            lightboxImage.style.opacity = "";
-        }).catch(() => {});
-    } else {
-        lightbox.classList.remove("is-open");
-    }
+    // --- Wordmark in 3D (so ring can pass in front/behind) ---
+    const wordmarkGroup = new THREE.Group();
+    scene.add(wordmarkGroup);
 
-    stopVideo();
-    lightbox.setAttribute("aria-hidden", "true");
-    document.body.style.overflow = "";
-}
+    function addWordmark() {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = function () {
+            const aspect = img.naturalWidth / img.naturalHeight;
+            const w = 5.6;
+            const h = w / aspect;
 
-galleryItems.forEach((item, index) => {
-    item.querySelector("button").addEventListener("click", () => openLightbox(index));
-});
+            // Render SVG to canvas for crisp texture.
+            const canvas = document.createElement("canvas");
+            const s = 2;
+            canvas.width = Math.round(img.naturalWidth * s);
+            canvas.height = Math.round(img.naturalHeight * s);
+            const ctx = canvas.getContext("2d");
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-closeButton.addEventListener("click", closeLightbox);
-previousButton.addEventListener("click", () => showMedia(activeImage - 1));
-nextButton.addEventListener("click", () => showMedia(activeImage + 1));
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.minFilter = THREE.LinearFilter;
+            tex.magFilter = THREE.LinearFilter;
+            tex.generateMipmaps = false;
 
-lightbox.addEventListener("click", (event) => {
-    if (event.target === lightbox) {
-        closeLightbox();
-    }
-});
-
-lightboxImage.addEventListener("dragstart", (event) => {
-    event.preventDefault();
-});
-lightboxImage.addEventListener("load", positionLightboxCaption);
-lightboxVideo.addEventListener("loadedmetadata", positionLightboxCaption);
-
-lightboxStage.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0) {
-        return;
-    }
-
-    if (imageAnimation) {
-        imageAnimation.cancel();
-    }
-
-    pointerStartX = event.clientX;
-    pointerStartY = event.clientY;
-    pointerDragging = false;
-    pointerAxisLocked = false;
-    lightboxStage.style.transition = "none";
-    lightboxStage.classList.add("is-dragging");
-    lightboxStage.setPointerCapture(event.pointerId);
-    event.preventDefault();
-});
-
-lightboxStage.addEventListener("pointermove", (event) => {
-    if (!event.isPrimary || !lightboxStage.hasPointerCapture(event.pointerId)) {
-        return;
-    }
-
-    const distanceX = event.clientX - pointerStartX;
-    const distanceY = event.clientY - pointerStartY;
-
-    if (!pointerAxisLocked) {
-        if (Math.abs(distanceX) < 8 && Math.abs(distanceY) < 8) {
-            return;
-        }
-
-        if (Math.abs(distanceY) > Math.abs(distanceX)) {
-            lightboxStage.releasePointerCapture(event.pointerId);
-            lightboxStage.classList.remove("is-dragging");
-            lightboxStage.style.transition = "";
-            pointerStartX = 0;
-            pointerStartY = 0;
-            pointerDragging = false;
-            pointerAxisLocked = false;
-            return;
-        }
-
-        pointerAxisLocked = true;
-    }
-
-    pointerDragging = true;
-    event.preventDefault();
-    lightboxStage.style.transform = `translateX(${distanceX}px)`;
-});
-
-function finishPointerDrag(event) {
-    if (!event.isPrimary || !lightboxStage.hasPointerCapture(event.pointerId)) {
-        return;
-    }
-
-    const distanceX = event.clientX - pointerStartX;
-    const minimumDragDistance = 70;
-    const shouldNavigate = pointerDragging && Math.abs(distanceX) >= minimumDragDistance;
-    const direction = distanceX < 0 ? 1 : -1;
-
-    lightboxStage.releasePointerCapture(event.pointerId);
-    lightboxStage.classList.remove("is-dragging");
-    lightboxStage.style.transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
-
-    if (!shouldNavigate) {
-        lightboxStage.style.transform = "translateX(0)";
-    } else {
-        lightboxStage.style.transform = `translateX(${direction * -window.innerWidth}px)`;
-        swipeAnimationTimeout = window.setTimeout(() => {
-            showMedia(activeImage + direction);
-            lightboxStage.style.transition = "none";
-            lightboxStage.style.transform = `translateX(${direction * window.innerWidth}px)`;
-            requestAnimationFrame(() => {
-                lightboxStage.style.transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
-                lightboxStage.style.transform = "translateX(0)";
+            const geo = new THREE.PlaneGeometry(w, h);
+            const mat = new THREE.MeshBasicMaterial({
+                map: tex,
+                transparent: true,
+                side: THREE.DoubleSide,
+                depthWrite: true,
+                alphaTest: 0.02,
             });
-            swipeAnimationTimeout = null;
-        }, 300);
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(0, 0, 0);
+            wordmarkGroup.add(mesh);
+
+            // Hide DOM wordmark once 3D version is ready.
+            const dom = document.querySelector(".wordmark-wrap");
+            if (dom) dom.style.opacity = "0";
+            if (prefersReduced) renderOnce();
+        };
+        img.onerror = function () {
+            const dom = document.querySelector(".wordmark-wrap");
+            if (dom) dom.style.opacity = "1";
+        };
+        img.src = "assets/wordmark.svg";
+    }
+    addWordmark();
+
+    // --- Sizing ---
+    function resize() {
+        const w = container.clientWidth;
+        const h = container.clientHeight;
+        if (!w || !h) return;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+
+        const scale = Math.max(0.5, Math.min(1.35, w / 1100));
+        tiltGroup.scale.setScalar(scale);
+        wordmarkGroup.scale.setScalar(scale);
+
+        camera.position.z = w < 700 ? 9.2 : 8;
+        camera.lookAt(0, 0, 0);
     }
 
-    pointerStartX = 0;
-    pointerStartY = 0;
-    pointerDragging = false;
-    pointerAxisLocked = false;
-}
+    // --- Hover detection (raycast against the single ring mesh) ---
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let hoveredIndex = -1;
+    let hoverAmount = 0;
+    let hoverTarget = 0;
+    let hasPointer = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
 
-lightboxStage.addEventListener("pointerup", finishPointerDrag);
-lightboxStage.addEventListener("pointercancel", finishPointerDrag);
+    function setPointer(clientX, clientY) {
+        lastPointerX = clientX;
+        lastPointerY = clientY;
+        hasPointer = true;
+    }
 
-document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-        if (lightbox.classList.contains("is-open")) {
-            closeLightbox();
-        } else if (pageOverlay.classList.contains("is-open")) {
-            closePage();
+    function updateHoverFromPointer() {
+        if (!hasPointer) {
+            hoverTarget = 0;
+            return;
         }
-    } else if (lightbox.classList.contains("is-open") && event.key === "ArrowLeft") {
-        showMedia(activeImage - 1);
-    } else if (lightbox.classList.contains("is-open") && event.key === "ArrowRight") {
-        showMedia(activeImage + 1);
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        pointer.x = ((lastPointerX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((lastPointerY - rect.top) / rect.height) * 2 + 1;
+
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObject(ringMesh, false);
+        if (hits.length > 0 && hits[0].uv) {
+            const u = hits[0].uv.x;
+            // Map uv.x to segment index (atlas is laid out in order along u).
+            let idx = Math.floor(u * COUNT);
+            if (idx < 0) idx = 0;
+            if (idx >= COUNT) idx = COUNT - 1;
+            hoveredIndex = idx;
+            hoverTarget = 1;
+            renderer.domElement.style.cursor = "pointer";
+        } else {
+            hoverTarget = 0;
+            renderer.domElement.style.cursor = "default";
+        }
     }
-});
+
+    function clearHover() {
+        hasPointer = false;
+        hoverTarget = 0;
+        renderer.domElement.style.cursor = "default";
+    }
+
+    // Use pointer events on the canvas/container.
+    renderer.domElement.style.pointerEvents = "auto";
+    renderer.domElement.addEventListener("pointermove", (e) => {
+        setPointer(e.clientX, e.clientY);
+        updateHoverFromPointer();
+    });
+    renderer.domElement.addEventListener("pointerleave", clearHover);
+
+    // --- Scroll to speed up spin ---
+    let spinVelocity = 0.00018;        // base radians per ms
+    const baseSpin = 0.00018;
+    const maxSpin = 0.0035;
+    let scrollBoost = 0;
+
+    window.addEventListener("wheel", (e) => {
+        // Add boost based on scroll delta; direction follows scroll.
+        const delta = Math.max(-120, Math.min(120, e.deltaY || 0));
+        scrollBoost += delta * 0.0000025;
+        scrollBoost = Math.max(-0.003, Math.min(0.003, scrollBoost));
+    }, { passive: true });
+
+    // --- Animation ---
+    let rafId = null;
+    let last = 0;
+
+    function renderOnce() {
+        renderer.render(scene, camera);
+    }
+
+    function animate(time) {
+        rafId = requestAnimationFrame(animate);
+        const dt = last ? Math.min(48, time - last) : 16; // clamp for tab-jumps
+        last = time;
+
+        // Re-evaluate hover so the pop tracks the segment as the ring spins.
+        updateHoverFromPointer();
+
+        // Smooth hover amount
+        const hoverLerp = 1 - Math.pow(0.86, dt / 16);
+        hoverAmount += (hoverTarget - hoverAmount) * hoverLerp;
+        if (hoverAmount < 0.001) {
+            hoverAmount = 0;
+            if (hoverTarget === 0) hoveredIndex = -1;
+        }
+        uniforms.uHoverAmount.value = hoverAmount;
+        uniforms.uHoverIndex.value = hoveredIndex;
+
+        // Spin: base + decaying scroll boost
+        spinVelocity = baseSpin + scrollBoost;
+        // clamp
+        if (spinVelocity > maxSpin) spinVelocity = maxSpin;
+        if (spinVelocity < -maxSpin) spinVelocity = -maxSpin;
+        spinGroup.rotation.y += spinVelocity * dt;
+
+        // Decay boost back toward 0 smoothly
+        scrollBoost *= Math.pow(0.94, dt / 16);
+        if (Math.abs(scrollBoost) < 0.00001) scrollBoost = 0;
+
+        // Subtle idle bob
+        tiltGroup.position.y = Math.sin(time * 0.00045) * 0.05;
+
+        renderer.render(scene, camera);
+    }
+
+    resize();
+    window.addEventListener("resize", resize);
+
+    // Pause when tab hidden to save perf
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        } else if (!prefersReduced && !rafId) {
+            last = 0;
+            rafId = requestAnimationFrame(animate);
+        }
+    });
+
+    if (prefersReduced) {
+        renderOnce();
+    } else {
+        rafId = requestAnimationFrame(animate);
+    }
+
+    // Expose for debugging/tweaking
+    window.__ring = {
+        scene, camera, renderer, ringMesh, uniforms,
+        setImages: (arr) => console.log("Update RING_IMAGES in js/main.js and reload.", arr),
+    };
+})();
