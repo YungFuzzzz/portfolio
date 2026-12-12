@@ -11,9 +11,9 @@
 </head>
 <body>
     <nav class="site-nav" aria-label="Primary">
-        <a href="#projects">Projects</a>
-        <a href="#about">About</a>
-        <a href="#contact">Contact</a>
+        <a href="#projects" data-overlay="projects">Projects</a>
+        <a href="#about" data-overlay="about">About</a>
+        <a href="#contact" data-overlay="contact">Contact</a>
     </nav>
 
     <main class="hero">
@@ -23,7 +23,136 @@
         </div>
     </main>
 
+    <!-- Projects Overlay -->
+    <section class="overlay" id="overlay-projects" data-overlay="projects" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="projects-title">
+        <div class="overlay__panel">
+            <div class="overlay__topbar">
+                <p class="overlay__eyebrow">Portfolio</p>
+                <button type="button" class="overlay__close" data-overlay-close aria-label="Close projects overlay">
+                    <span class="overlay__close-text">Close</span>
+                    <span class="overlay__close-x" aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="overlay__header">
+                <p class="overlay__index">01</p>
+                <h1 class="overlay__title" id="projects-title">Projects</h1>
+                <p class="overlay__lede">A selection of visual work and objects of affection.</p>
+            </div>
+            <div class="projects-grid" id="projects-grid" aria-label="Project list">
+                <!-- Project cards rendered dynamically from project data -->
+            </div>
+        </div>
+    </section>
+
+    <!-- Project Detail Overlay -->
+    <section class="overlay" id="overlay-project-detail" data-overlay="project-detail" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="project-detail-title">
+        <div class="overlay__panel">
+            <div class="overlay__topbar">
+                <p class="overlay__eyebrow">Project</p>
+                <button type="button" class="overlay__close" data-overlay-close aria-label="Close project details">
+                    <span class="overlay__close-text">Close</span>
+                    <span class="overlay__close-x" aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="overlay__header overlay__header--compact">
+                <p class="overlay__index">Selected work</p>
+                <h1 class="overlay__title overlay__title--sr" id="project-detail-title">Project details</h1>
+            </div>
+            <div class="project-detail" id="project-detail">
+                <div id="project-detail-content">
+                    <!-- Project detail rendered dynamically -->
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- About Overlay -->
+    <section class="overlay" id="overlay-about" data-overlay="about" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="about-title">
+        <div class="overlay__panel">
+            <div class="overlay__topbar">
+                <p class="overlay__eyebrow">Profile</p>
+                <button type="button" class="overlay__close" data-overlay-close aria-label="Close about overlay">
+                    <span class="overlay__close-text">Close</span>
+                    <span class="overlay__close-x" aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="overlay__header">
+                <p class="overlay__index">02</p>
+                <h1 class="overlay__title" id="about-title">About</h1>
+                <p class="overlay__lede">Designer and creative currently based in Belgium.</p>
+            </div>
+            <div class="about-layout">
+                <div class="about-layout__media">
+                    <div class="about-layout__image-frame">
+                        <img src="assets/img/orsay.webp" alt="Portrait placeholder" class="about-layout__image" loading="lazy" decoding="async">
+                    </div>
+                    <p class="about-layout__caption">Portrait / studio image placeholder</p>
+                </div>
+                <div class="about-layout__content">
+                    <p class="overlay__paragraph">I’m Faisal Collinet, a designer and creative based in Belgium. My work moves between visual identity, digital experiences, and concept-led image making.</p>
+                    <p class="overlay__paragraph">This space is a placeholder for a fuller biography. It can be used to describe your approach, background, and the kind of collaborations you’re interested in.</p>
+                    <div class="about-layout__details">
+                        <div class="about-detail">
+                            <p class="about-detail__label">Based in</p>
+                            <p class="about-detail__value">Belgium</p>
+                        </div>
+                        <div class="about-detail">
+                            <p class="about-detail__label">Focus</p>
+                            <p class="about-detail__value">Design, creative direction, digital visuals</p>
+                        </div>
+                        <div class="about-detail">
+                            <p class="about-detail__label">Currently</p>
+                            <p class="about-detail__value">Open for selected projects</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Contact Overlay -->
+    <section class="overlay" id="overlay-contact" data-overlay="contact" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="contact-title">
+        <div class="overlay__panel">
+            <div class="overlay__topbar">
+                <p class="overlay__eyebrow">Contact</p>
+                <button type="button" class="overlay__close" data-overlay-close aria-label="Close contact overlay">
+                    <span class="overlay__close-text">Close</span>
+                    <span class="overlay__close-x" aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="overlay__header">
+                <p class="overlay__index">03</p>
+                <h1 class="overlay__title" id="contact-title">Contact</h1>
+                <p class="overlay__lede">Let’s make something thoughtful.</p>
+            </div>
+            <div class="contact-layout">
+                <div class="contact-layout__intro">
+                    <p class="overlay__paragraph">For collaborations, commissions, or general enquiries, feel free to get in touch. This is placeholder copy and can be replaced with your preferred contact text.</p>
+                </div>
+                <div class="contact-layout__details">
+                    <div class="contact-block">
+                        <p class="contact-block__label">Email</p>
+                        <a class="contact-block__value contact-block__link" href="mailto:hello@faisalcollinet.com">hello@faisalcollinet.com</a>
+                    </div>
+                    <div class="contact-block">
+                        <p class="contact-block__label">Social</p>
+                        <div class="contact-block__links">
+                            <a class="contact-block__link" href="https://www.instagram.com/" target="_blank" rel="noreferrer noopener">Instagram</a>
+                            <a class="contact-block__link" href="https://www.linkedin.com/" target="_blank" rel="noreferrer noopener">LinkedIn</a>
+                            <a class="contact-block__link" href="https://www.behance.net/" target="_blank" rel="noreferrer noopener">Behance</a>
+                        </div>
+                    </div>
+                    <div class="contact-block">
+                        <p class="contact-block__label">Location</p>
+                        <p class="contact-block__value">Belgium</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
     <script src="js/main.js"></script>
+    <script src="js/overlays.js"></script>
 </body>
 </html>
