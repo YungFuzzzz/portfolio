@@ -122,6 +122,16 @@
     window.scrollTo(0, y);
   }
 
+  function syncOverlayStickyOffset(overlayEl) {
+    const el = overlayEl || (getActiveOverlayName() && getOverlayEl(getActiveOverlayName()));
+    if (!el) return;
+    const topbar = el.querySelector('.overlay__topbar');
+    if (!topbar) return;
+    const h = Math.ceil(topbar.getBoundingClientRect().height);
+    // Used by sticky project-detail info so it sits below the sticky header.
+    el.style.setProperty('--overlay-sticky-top', `${h + 20}px`);
+  }
+
   function showOverlay(name, options) {
     const opts = options || {};
     const el = getOverlayEl(name);
@@ -151,11 +161,15 @@
     setActiveNav(navName);
 
     lockScroll();
+    syncOverlayStickyOffset(el);
 
     // focus close button for accessibility
     const focusTarget = el.querySelector('[data-overlay-close]') || el;
     if (focusTarget && typeof focusTarget.focus === 'function') {
-      window.requestAnimationFrame(() => focusTarget.focus({ preventScroll: true }));
+      window.requestAnimationFrame(() => {
+        focusTarget.focus({ preventScroll: true });
+        syncOverlayStickyOffset(el);
+      });
     }
 
     // update hash (non-reloading)
@@ -198,6 +212,7 @@
         const prevEl = getOverlayEl(prev);
         const focusTarget = prevEl && prevEl.querySelector('[data-overlay-close]');
         if (focusTarget) focusTarget.focus({ preventScroll: true });
+        syncOverlayStickyOffset(prevEl);
         const navName = prev === 'project-detail'
           ? (overlayStack.includes('projects') ? 'projects' : null)
           : prev;
@@ -757,6 +772,10 @@
       e.preventDefault();
       closeOverlay(getActiveOverlayName());
     }
+  });
+
+  window.addEventListener('resize', () => {
+    if (isAnyOverlayOpen()) syncOverlayStickyOffset();
   });
 
   // ---------- Ring click integration (no Three.js modification) ----------
