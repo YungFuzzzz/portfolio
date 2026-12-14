@@ -134,6 +134,12 @@
       o.setAttribute('aria-hidden', isActive ? 'false' : 'true');
     });
 
+    // Keep nav visible and mark the active section (project detail keeps Projects active).
+    const navName = activeName === 'project-detail'
+      ? (overlayStack.includes('projects') ? 'projects' : null)
+      : activeName;
+    setActiveNav(navName);
+
     lockScroll();
 
     // focus close button for accessibility
@@ -173,6 +179,7 @@
         o.setAttribute('aria-hidden', isActive ? 'false' : 'true');
       });
       if (!prev) {
+        setActiveNav(null);
         unlockScroll();
         restoreFocus();
         if (opts.updateHash !== false) history.replaceState(null, '', '#');
@@ -181,6 +188,10 @@
         const prevEl = getOverlayEl(prev);
         const focusTarget = prevEl && prevEl.querySelector('[data-overlay-close]');
         if (focusTarget) focusTarget.focus({ preventScroll: true });
+        const navName = prev === 'project-detail'
+          ? (overlayStack.includes('projects') ? 'projects' : null)
+          : prev;
+        setActiveNav(navName);
         if (opts.updateHash !== false) {
           if (prev === 'projects') history.replaceState(null, '', '#projects');
           else if (prev === 'about') history.replaceState(null, '', '#about');
@@ -197,6 +208,7 @@
       o.classList.remove('is-active');
       o.setAttribute('aria-hidden', 'true');
     });
+    setActiveNav(null);
     unlockScroll();
     restoreFocus();
     if (opts.updateHash !== false) history.replaceState(null, '', '#');
@@ -209,6 +221,14 @@
     }
   }
 
+  function setActiveNav(name) {
+    navLinks.forEach((link) => {
+      const isActive = !!name && link.dataset.overlay === name;
+      link.classList.toggle('is-active', isActive);
+      if (isActive) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+  }
   function openRootOverlay(name) {
     lastActiveElement = document.activeElement;
     if (name === 'projects') renderProjectsGrid();

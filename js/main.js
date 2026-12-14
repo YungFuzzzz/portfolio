@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Image ring around the wordmark.
  * - Saturn-like ring: a tilted diagonal 3D orbit wrapping tightly around a flat 2D wordmark.
  * - Continuous ring made of curved image segments (one per image).
@@ -241,11 +241,21 @@ const CONFIG = {
             const w = CONFIG.WORDMARK_WIDTH;
             const h = w / aspect;
 
+            // Render at higher resolution for crisp display on high-DPR/mobile/Windows screens.
+            // Cap to GPU max texture size to avoid mobile/Windows WebGL failures.
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const maxTex = (renderer.capabilities && renderer.capabilities.maxTextureSize) ? renderer.capabilities.maxTextureSize : 4096;
+            const maxW = Math.min(4096, maxTex);
+            const baseW = img.naturalWidth || 2458;
+            const baseH = img.naturalHeight || 400;
+            const targetW = Math.min(maxW, Math.round(baseW * Math.max(2, dpr * 2)));
+            const s = targetW / baseW;
             const canvas = document.createElement("canvas");
-            const s = 2;
-            canvas.width = Math.round(img.naturalWidth * s);
-            canvas.height = Math.round(img.naturalHeight * s);
+            canvas.width = Math.round(baseW * s);
+            canvas.height = Math.round(baseH * s);
             const ctx = canvas.getContext("2d");
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
@@ -254,6 +264,8 @@ const CONFIG = {
             tex.minFilter = THREE.LinearFilter;
             tex.magFilter = THREE.LinearFilter;
             tex.generateMipmaps = false;
+            tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            tex.needsUpdate = true;
 
             const geo = new THREE.PlaneGeometry(w, h);
             const mat = new THREE.MeshBasicMaterial({
