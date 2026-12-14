@@ -19,30 +19,36 @@
       category: "Objects of Affection",
       year: "2024",
       description: "A study in scale and softness. An everyday object reimagined through proportion, material, and presence.",
+      images: ["assets/img/3xl.webp", "assets/img/orsay.webp", "assets/img/monday.webp"],
+      link: { label: "VISIT PROJECT", url: "https://example.com/3xl" }, // placeholder; remove or replace per project
     },
     "assets/img/stapler.webp": {
       title: "Stapler",
       category: "Objects of Affection",
       year: "2024",
       description: "A familiar desk tool, observed as a sculptural form. The project explores utility, rhythm, and quiet character.",
+      images: ["assets/img/stapler.webp", "assets/img/3xl.webp"],
     },
     "assets/img/orsay.webp": {
       title: "d'Orsay",
       category: "Objects of Affection",
       year: "2024",
       description: "A silhouette-led exploration balancing elegance and restraint. Focused on line, negative space, and attitude.",
+      images: ["assets/img/orsay.webp", "assets/img/monday.webp", "assets/img/stapler.webp"],
     },
     "assets/img/monday.webp": {
       title: "Monday",
       category: "Objects of Affection",
       year: "2024",
       description: "A visual note on beginnings. A simple composition that captures mood, texture, and the pace of a new week.",
+      images: ["assets/img/monday.webp", "assets/img/10xl.webp"],
     },
     "assets/img/10xl.webp": {
       title: "10XL",
       category: "Objects of Affection",
       year: "2025",
       description: "An extension of the scale series. Pushing volume and familiarity into a bold, graphic object portrait.",
+      images: ["assets/img/10xl.webp", "assets/img/3xl.webp"],
     },
   };
 
@@ -54,6 +60,7 @@
       description: "Project description coming soon.",
     };
     const id = `project-${String(index + 1).padStart(2, "0")}`;
+    const images = Array.isArray(meta.images) && meta.images.length ? meta.images.slice() : [image];
     return {
       id,
       index, // maps to ring segment index
@@ -62,7 +69,8 @@
       category: meta.category,
       year: meta.year,
       description: meta.description,
-      images: [image],
+      images,
+      link: meta.link && meta.link.url ? { label: meta.link.label || "VISIT PROJECT", url: meta.link.url } : null,
     };
   });
 
@@ -241,19 +249,14 @@
     const project = getProjectById(projectId);
     if (!project) return;
 
-    // If opened from homepage (ring) while no overlay is open, stack should return to homepage.
-    // If opened from projects overlay, keep projects in stack underneath.
     lastActiveElement = document.activeElement;
-
     renderProjectDetail(project);
 
     const fromProjects = source === 'projects' || getActiveOverlayName() === 'projects';
     if (fromProjects) {
-      // ensure projects is base
       overlayStack = ['projects'];
       showOverlay('project-detail', { projectId: project.id });
     } else {
-      // open as standalone over homepage
       overlayStack = [];
       showOverlay('project-detail', { projectId: project.id });
     }
@@ -262,6 +265,10 @@
   // ---------- Renderers ----------
   function renderProjectsGrid() {
     if (!projectsGrid) return;
+    // Release shader contexts/listeners from any previous render before replacing cards.
+    Array.from(projectsGrid.children).forEach((card) => {
+      if (typeof card.__disposeShader === 'function') card.__disposeShader();
+    });
     projectsGrid.innerHTML = '';
 
     PROJECTS.forEach((project) => {
@@ -281,28 +288,23 @@
       img.decoding = 'async';
       media.appendChild(img);
 
-      const meta = document.createElement('div');
-      meta.className = 'project-card__meta';
-
-      const title = document.createElement('p');
-      title.className = 'project-card__title';
-      title.textContent = project.title;
-
-      const sub = document.createElement('p');
-      sub.className = 'project-card__sub';
-      sub.textContent = `${project.category} / ${project.year}`;
-
-      meta.appendChild(title);
-      meta.appendChild(sub);
+      const titleOverlay = document.createElement('p');
+      titleOverlay.className = 'project-card__title-overlay';
+      titleOverlay.textContent = project.title;
 
       btn.appendChild(media);
-      btn.appendChild(meta);
+      btn.appendChild(titleOverlay);
 
-      btn.addEventListener('click', () => {
+      // Open the corresponding project detail overlay (same data/IDs as ring).
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
         openProjectDetail(project.id, 'projects');
       });
 
       projectsGrid.appendChild(btn);
+
+      // Attach shader hover effect (no-op on unsupported/touch-primary devices)
+      attachProjectCardShaderEffect(btn, img, project.image);
     });
   }
 
@@ -313,72 +315,385 @@
     const layout = document.createElement('div');
     layout.className = 'project-detail__layout';
 
-    const mediaCol = document.createElement('div');
-    mediaCol.className = 'project-detail__media';
+    const mediaWrap = document.createElement('div');
+    mediaWrap.className = 'project-detail__media';
 
-    const mainImg = document.createElement('img');
-    mainImg.className = 'project-detail__image';
-    mainImg.src = project.image;
-    mainImg.alt = project.title;
-    mainImg.decoding = 'async';
-    mediaCol.appendChild(mainImg);
+    const imgs = Array.isArray(project.images) && project.images.length ? project.images : [project.image];
+    imgs.forEach((src, i) => {
+      const img = document.createElement('img');
+      img.className = 'project-detail__image';
+      img.src = src;
+      img.alt = i === 0 ? project.title : `${project.title} image ${i + 1}`;
+      img.loading = i === 0 ? 'eager' : 'lazy';
+      img.decoding = 'async';
+      mediaWrap.appendChild(img);
+    });
 
-    // Additional images (if any beyond the main one)
-    const extraImages = (project.images || []).filter((src, i) => !(i === 0 && src === project.image));
-    if (extraImages.length) {
-      const extras = document.createElement('div');
-      extras.className = 'project-detail__extras';
-      extraImages.forEach((src, i) => {
-        const img = document.createElement('img');
-        img.src = src;
-        img.alt = `${project.title} image ${i + 2}`;
-        img.loading = 'lazy';
-        img.decoding = 'async';
-        extras.appendChild(img);
-      });
-      mediaCol.appendChild(extras);
-    }
-
-    const infoCol = document.createElement('div');
-    infoCol.className = 'project-detail__info';
+    const info = document.createElement('div');
+    info.className = 'project-detail__info';
 
     const eyebrow = document.createElement('p');
     eyebrow.className = 'project-detail__eyebrow';
     eyebrow.textContent = `${project.category} / ${project.year}`;
 
-    const heading = document.createElement('h2');
-    heading.className = 'project-detail__title';
-    heading.textContent = project.title;
+    const title = document.createElement('h2');
+    title.className = 'project-detail__title';
+    title.textContent = project.title;
 
     const desc = document.createElement('p');
     desc.className = 'project-detail__description';
     desc.textContent = project.description;
 
-    const backLink = document.createElement('button');
-    backLink.type = 'button';
-    backLink.className = 'overlay-text-link project-detail__back';
-    backLink.textContent = 'Back to projects';
-    backLink.addEventListener('click', () => {
-      if (overlayStack.includes('projects')) {
-        closeOverlay('project-detail');
-      } else {
-        // opened from ring: go to projects grid
-        openRootOverlay('projects');
-      }
-    });
+    info.appendChild(eyebrow);
+    info.appendChild(title);
+    info.appendChild(desc);
 
-    infoCol.appendChild(eyebrow);
-    infoCol.appendChild(heading);
-    infoCol.appendChild(desc);
-    infoCol.appendChild(backLink);
+    if (project.link && project.link.url) {
+      const link = document.createElement('a');
+      link.className = 'project-detail__visit overlay-text-link';
+      link.href = project.link.url;
+      link.target = '_blank';
+      link.rel = 'noreferrer noopener';
+      link.textContent = project.link.label || 'VISIT PROJECT';
+      info.appendChild(link);
+    }
 
-    layout.appendChild(mediaCol);
-    layout.appendChild(infoCol);
+    layout.appendChild(mediaWrap);
+    layout.appendChild(info);
     projectDetailContent.appendChild(layout);
+  }
 
-    // update heading id reference for aria
-    const titleEl = projectDetail.querySelector('#project-detail-title');
-    if (titleEl) titleEl.textContent = project.title;
+  // ---------- WebGL radial pixel-reconstruction hover effect (Projects grid) ----------
+  // Radial, center-origin pixelation that expands outward and resolves to a clean image.
+  // Per-card WebGL context (small grid of 5 projects). Falls back gracefully.
+  function canUseProjectShader() {
+    const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (!finePointer) return false;
+    try {
+      const c = document.createElement('canvas');
+      return !!(c.getContext('webgl') || c.getContext('experimental-webgl'));
+    } catch (e) { return false; }
+  }
+
+  const _projectShaderSupported = canUseProjectShader();
+
+  function attachProjectCardShaderEffect(card, imgEl, imageUrl) {
+    if (!_projectShaderSupported || !card || !imgEl) return;
+    const media = card.querySelector('.project-card__media');
+    if (!media) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'project-card__shader';
+    canvas.setAttribute('aria-hidden', 'true');
+    media.appendChild(canvas);
+
+    const gl = canvas.getContext('webgl', { premultipliedAlpha: false, alpha: true, antialias: false }) ||
+               canvas.getContext('experimental-webgl');
+    if (!gl) { canvas.remove(); return; }
+
+    const vsrc = [
+      'attribute vec2 a_pos;',
+      'varying vec2 v_uv;',
+      'void main() {',
+      '  v_uv = (a_pos + 1.0) * 0.5;',
+      '  v_uv.y = 1.0 - v_uv.y;',
+      '  gl_Position = vec4(a_pos, 0.0, 1.0);',
+      '}'
+    ].join('\n');
+
+    // Fragment shader: radial distance field from the exact displayed image centre.
+    // Pixelation is applied only to texture sampling; geometry and canvas size never change.
+    const fsrc = [
+      'precision mediump float;',
+      'varying vec2 v_uv;',
+      'uniform sampler2D u_tex;',
+      'uniform vec2 u_resolution;',
+      'uniform vec2 u_coverScale;',
+      'uniform float u_progress;', // 0 = clean, 1 = wave expanded+resolved across full image
+      '',
+      'float hash(vec2 p) {',
+      '  p = fract(p * vec2(123.34, 345.45));',
+      '  p += dot(p, p + 34.345);',
+      '  return fract(p.x * p.y);',
+      '}',
+      '',
+      '// Replicate object-fit: cover on the texture (centred crop, no stretching).',
+      'vec2 coverUv(vec2 uv) {',
+      '  return clamp((uv - 0.5) * u_coverScale + 0.5, 0.0, 1.0);',
+      '}',
+      '',
+      'void main() {',
+      '  vec2 uv = v_uv;',
+      '  float p = clamp(u_progress, 0.0, 1.0);',
+      '',
+      '  // Aspect-correct radial distance from exact centre of the displayed image.',
+      '  vec2 center = vec2(0.5);',
+      '  vec2 d = uv - center;',
+      '  float aspect = u_resolution.x / max(u_resolution.y, 1.0);',
+      '  d.x *= aspect;',
+      '  float dist = length(d);',
+      '  float maxR = length(vec2(0.5 * aspect, 0.5));',
+      '',
+      '  // Subtle organic variation (radial, not directional).',
+      '  float ang = atan(d.y, d.x);',
+      '  float wobble = 0.008 * sin(ang * 6.0 + 1.2) + 0.005 * sin(ang * 11.0 - 0.7);',
+      '  wobble += (hash(vec2(floor(ang * 18.0), 0.0)) - 0.5) * 0.003;',
+      '',
+      '  // Wavefront expands from centre to beyond corners as progress goes 0->1.',
+      '  float radius = p * (maxR + 0.55) + wobble * smoothstep(0.0, 0.15, p) * (1.0 - smoothstep(0.85, 1.0, p));',
+      '  float delta = radius - dist; // >0 means wave has passed this point',
+      '',
+      '  // Band profile: appear at front, resolve behind (centre resolves first as wave moves out).',
+      '  float appear = smoothstep(-0.035, 0.03, delta);',
+      '  float resolve = 1.0 - smoothstep(0.06, 0.46, delta);',
+      '  float amount = clamp(appear * resolve, 0.0, 1.0);',
+      '',
+      '  // Extra-soft edge so no hard ring.',
+      '  float edgeSoft = smoothstep(-0.05, 0.01, delta) * (1.0 - smoothstep(0.42, 0.56, delta));',
+      '  amount *= edgeSoft;',
+      '',
+      '  // Pixel size: coarse when amount is high, down to 1px (sharp) as it resolves.',
+      '  float maxBlock = 24.0;',
+      '  float sizeF = mix(1.0, maxBlock, pow(amount, 0.82));',
+      '',
+      '  // Smooth blend between two integer block levels (square pixels in canvas space).',
+      '  float s0 = floor(sizeF);',
+      '  float tt = fract(sizeF);',
+      '  float b0 = max(s0, 1.0);',
+      '  float b1 = b0 + 1.0;',
+      '',
+      '  vec2 cell0 = floor(uv * u_resolution / b0);',
+      '  vec2 snapped0 = clamp((cell0 + 0.5) * b0 / u_resolution, 0.0, 1.0);',
+      '  vec2 cell1 = floor(uv * u_resolution / b1);',
+      '  vec2 snapped1 = clamp((cell1 + 0.5) * b1 / u_resolution, 0.0, 1.0);',
+      '',
+      '  vec4 c0 = texture2D(u_tex, coverUv(snapped0));',
+      '  vec4 c1 = texture2D(u_tex, coverUv(snapped1));',
+      '  vec4 pix = mix(c0, c1, smoothstep(0.0, 1.0, tt));',
+      '',
+      '  // Original sharp sample uses the same cover mapping as the DOM image.',
+      '  vec4 orig = texture2D(u_tex, coverUv(uv));',
+      '',
+      '  float mixAmt = smoothstep(0.0, 0.08, amount);',
+      '  vec4 color = mix(orig, pix, mixAmt);',
+      '',
+      '  // Ensure fully clean at start and end.',
+      '  if (p <= 0.001 || p >= 0.999) color = orig;',
+      '',
+      '  gl_FragColor = vec4(color.rgb, color.a);',
+      '}'
+    ].join('\n');
+
+    function compile(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { gl.deleteShader(sh); return null; }
+      return sh;
+    }
+
+    const vs = compile(gl.VERTEX_SHADER, vsrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsrc);
+    if (!vs || !fs) { canvas.remove(); return; }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { canvas.remove(); return; }
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+    const aPos = gl.getAttribLocation(prog, 'a_pos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    const uTex = gl.getUniformLocation(prog, 'u_tex');
+    const uRes = gl.getUniformLocation(prog, 'u_resolution');
+    const uCoverScale = gl.getUniformLocation(prog, 'u_coverScale');
+    const uProgress = gl.getUniformLocation(prog, 'u_progress');
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,0]));
+
+    // progress: 0 = clean (initial), 1 = radial wave has expanded & resolved to clean.
+    let imageReady = false;
+    let progress = 0;
+    let raf = 0;
+    let tweenFrom = 0;
+    let tweenTo = 0;
+    let tweenStart = 0;
+    let tweenDur = 1700; // 1.7s deliberate, refined
+    let animating = false;
+    let disposed = false;
+    let ro = null;
+    const coverScale = new Float32Array([1, 1]);
+
+    const sourceImg = new Image();
+    sourceImg.crossOrigin = 'anonymous';
+    sourceImg.decoding = 'async';
+    sourceImg.onload = function () {
+      if (disposed) return;
+      imageReady = true;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sourceImg); }
+      catch (e) { dispose(); return; }
+      render();
+    };
+    sourceImg.onerror = function () { if (!disposed) dispose(); };
+    sourceImg.src = imageUrl || imgEl.currentSrc || imgEl.src;
+
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function resize() {
+      const rect = media.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(rect.width * dpr));
+      const h = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+
+    // Match the DOM image's object-fit: cover crop so the shader never changes
+    // the visible dimensions/aspect ratio of the photograph.
+    function updateCoverScale() {
+      const iw = sourceImg.naturalWidth || imgEl.naturalWidth || 1;
+      const ih = sourceImg.naturalHeight || imgEl.naturalHeight || 1;
+      const containerAspect = canvas.width / Math.max(canvas.height, 1);
+      const imageAspect = iw / Math.max(ih, 1);
+      if (containerAspect > imageAspect) {
+        coverScale[0] = 1;
+        coverScale[1] = imageAspect / containerAspect;
+      } else {
+        coverScale[0] = containerAspect / imageAspect;
+        coverScale[1] = 1;
+      }
+    }
+
+    function render() {
+      if (!imageReady || disposed) return;
+      resize();
+      updateCoverScale();
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(uTex, 0);
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform2fv(uCoverScale, coverScale);
+      gl.uniform1f(uProgress, progress);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    function startTween(to, duration) {
+      tweenFrom = progress;
+      tweenTo = to;
+      tweenStart = performance.now();
+      tweenDur = Math.max(80, duration);
+      animating = true;
+      card.classList.add('is-shader-active');
+      render();
+      ensureTick();
+    }
+
+    function tick(now) {
+      if (disposed) return;
+      if (animating) {
+        const t = Math.min(1, (now - tweenStart) / tweenDur);
+        const k = easeInOutCubic(t);
+        progress = tweenFrom + (tweenTo - tweenFrom) * k;
+        if (t >= 1) {
+          progress = tweenTo;
+          animating = false;
+        }
+      }
+
+      if (progress > 0.001 && progress < 0.999) {
+        card.classList.add('is-shader-active');
+      } else {
+        card.classList.remove('is-shader-active');
+      }
+
+      render();
+
+      if (animating) {
+        raf = window.requestAnimationFrame(tick);
+      } else {
+        raf = 0;
+        // Snap to clean end states.
+        if (progress >= 0.999) { progress = 1; card.classList.remove('is-shader-active'); }
+        if (progress <= 0.001) { progress = 0; card.classList.remove('is-shader-active'); }
+      }
+    }
+
+    function ensureTick() { if (!disposed && !raf) raf = window.requestAnimationFrame(tick); }
+
+    function onEnter() {
+      // Start the radial reconstruction from center outward.
+      if (progress >= 0.999) progress = 0; // restart cleanly for next hover
+      const remaining = 1 - progress;
+      startTween(1, 1700 * Math.max(0.25, remaining));
+    }
+
+    function onLeave() {
+      // Reverse/reset smoothly and consistently so it's ready for next hover.
+      const remaining = progress;
+      if (remaining <= 0.001) { progress = 0; card.classList.remove('is-shader-active'); return; }
+      startTween(0, 900 * Math.max(0.25, remaining));
+    }
+
+    // Hover/focus (desktop pointers). Touch devices fall back to normal image (no-op).
+    function onPointerEnter(e) {
+      if (e.pointerType === 'mouse' || e.pointerType === 'pen') onEnter();
+    }
+    function onPointerLeave(e) {
+      if (e.pointerType === 'mouse' || e.pointerType === 'pen') onLeave();
+    }
+    function onResize() {
+      if (!disposed && imageReady && (animating || (progress > 0.001 && progress < 0.999))) render();
+    }
+
+    card.addEventListener('pointerenter', onPointerEnter);
+    card.addEventListener('pointerleave', onPointerLeave);
+    card.addEventListener('focus', onEnter);
+    card.addEventListener('blur', onLeave);
+
+    if (window.ResizeObserver) {
+      ro = new ResizeObserver(onResize);
+      ro.observe(media);
+    }
+
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (raf) window.cancelAnimationFrame(raf);
+      raf = 0;
+      if (ro) { ro.disconnect(); ro = null; }
+      card.removeEventListener('pointerenter', onPointerEnter);
+      card.removeEventListener('pointerleave', onPointerLeave);
+      card.removeEventListener('focus', onEnter);
+      card.removeEventListener('blur', onLeave);
+      sourceImg.onload = null;
+      sourceImg.onerror = null;
+      card.classList.remove('is-shader-active');
+      if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+      gl.deleteBuffer(buf);
+      gl.deleteTexture(tex);
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      if (card.__disposeShader === dispose) card.__disposeShader = null;
+    }
+
+    card.__disposeShader = dispose;
   }
 
   // ---------- Wire nav ----------
@@ -445,7 +760,10 @@
   });
 
   // ---------- Ring click integration (no Three.js modification) ----------
+  let ringIntegrationReady = false;
+
   function setupRingClickIntegration() {
+    if (ringIntegrationReady) return true;
     const ring = window.__ring;
     if (!ring || !ring.renderer || !ring.renderer.domElement || !ring.camera || !Array.isArray(ring.segments)) {
       return false;
@@ -517,6 +835,7 @@
 
     // Improve affordance
     canvas.style.cursor = canvas.style.cursor || 'default';
+    ringIntegrationReady = true;
     return true;
   }
 

@@ -3,6 +3,8 @@
     --background: #ffffff;
     --foreground: #030303;
     --text-size: 16px;
+    --overlay-max-width: 1680px;
+    --overlay-gutter: 28px;
 }
 
 * {
@@ -78,6 +80,7 @@ a {
     color: inherit;
     background: transparent;
     text-decoration: none;
+    cursor: pointer;
     transition: color 150ms ease;
 }
 
@@ -213,71 +216,63 @@ body.overlay-open .home-meta {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .site-nav a {
-        transition: none;
-    }
-}
 /* ==========================================
-   Overlay system (appended, non-invasive)
-   Keeps existing homepage/Three.js styles intact
+   Overlay system
    ========================================== */
 
 body.overlay-open {
     overflow: hidden;
 }
 
-.site-nav a {
-    cursor: pointer;
-}
-
 .overlay {
     position: fixed;
     inset: 0;
     z-index: 100;
-    display: none;
-    padding: 84px 28px 28px;
+    display: block;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    padding: 84px var(--overlay-gutter) 28px;
     background: rgba(255, 255, 255, 0.97);
-    color: #030303;
+    color: var(--foreground);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    transition: opacity 320ms ease, visibility 0s linear 320ms;
 }
 
 .overlay.is-active {
-    display: block;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 320ms ease, visibility 0s linear 0s;
 }
 
 .overlay__panel {
-    width: min(100%, 1520px);
+    width: min(100%, var(--overlay-max-width));
     margin: 0 auto;
     min-height: calc(100vh - 112px);
-    padding: 8px 4px 40px;
+    padding: 8px 0 40px;
+    transform: translateY(10px);
+    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.overlay.is-active .overlay__panel {
+    transform: translateY(0);
+}
+
+/* Shared full-width overlay header */
 .overlay__topbar {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 24px;
     margin-bottom: 36px;
-    padding-bottom: 18px;
+    padding: 0 0 18px;
     border-bottom: 1px solid rgba(3, 3, 3, 0.18);
 }
 
-.overlay__eyebrow,
-.project-card__sub,
-.project-detail__eyebrow,
-.about-layout__caption,
-.about-detail__label,
-.contact-block__label {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.2;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
 .overlay__eyebrow {
+    margin: 0;
     max-width: 560px;
     font-size: 14px;
     line-height: 1.6;
@@ -306,19 +301,10 @@ body.overlay-open {
 .overlay__close:hover,
 .overlay__close:focus-visible,
 .overlay-text-link:hover,
-.overlay-text-link:focus-visible,
-.contact-block__link:hover,
-.contact-block__link:focus-visible {
+.overlay-text-link:focus-visible {
     font-style: italic;
     text-decoration: underline;
     outline: none;
-}
-
-.overlay__header,
-.overlay__index,
-.overlay__title,
-.overlay__lede {
-    display: none !important;
 }
 
 .overlay__paragraph {
@@ -332,65 +318,98 @@ body.overlay-open {
     margin-top: 18px;
 }
 
-/* Projects grid */
+/* Projects grid (full-bleed, seamless) */
 .projects-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 34px 24px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    width: 100%;
 }
 
 .project-card {
     appearance: none;
     border: 0;
+    padding: 0;
+    margin: 0;
     background: transparent;
     color: inherit;
     font: inherit;
-    padding: 0;
-    margin: 0;
     text-align: left;
     cursor: pointer;
     min-width: 0;
+    position: relative;
+    display: block;
+    overflow: hidden;
 }
 
 .project-card__media {
     width: 100%;
-    aspect-ratio: 4 / 5;
+    aspect-ratio: 4 / 3;
     overflow: hidden;
     background: #e7e8e8;
+    position: relative;
 }
 
-.project-card__media img {
+.project-card__media img,
+.project-card__media canvas {
     width: 100%;
     height: 100%;
     display: block;
-    object-fit: cover;
-    filter: grayscale(100%);
-    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), filter 420ms ease;
+    position: absolute;
+    inset: 0;
 }
 
-.project-card:hover .project-card__media img,
-.project-card:focus-visible .project-card__media img {
-    transform: scale(1.02);
-    filter: grayscale(0%);
+.project-card__media img {
+    object-fit: cover;
+    filter: grayscale(100%);
+}
+
+.project-card__media canvas {
+    opacity: 0;
+    filter: grayscale(100%);
+    transition: opacity 80ms ease;
+    pointer-events: none;
+}
+
+.project-card.is-shader-active .project-card__media canvas {
+    opacity: 1;
 }
 
 .project-card:focus-visible {
-    outline: none;
+    outline: 1px solid rgba(3, 3, 3, 0.35);
+    outline-offset: -1px;
 }
 
-.project-card__meta {
-    padding-top: 12px;
-}
-
-.project-card__title {
-    margin: 0 0 6px;
-    font-size: 18px;
-    line-height: 1.25;
+.project-card__title-overlay {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    max-width: calc(100% - 32px);
+    font-size: 14px;
+    line-height: 1.2;
     font-weight: 400;
+    letter-spacing: 0.02em;
+    text-align: center;
+    color: #fff;
+    mix-blend-mode: difference;
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity 220ms ease;
 }
 
-.project-card__sub {
-    color: rgba(3, 3, 3, 0.72);
+.project-card:hover .project-card__title-overlay,
+.project-card:focus-visible .project-card__title-overlay,
+.project-card:focus-within .project-card__title-overlay {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .project-card:active .project-card__title-overlay {
+        opacity: 1;
+    }
 }
 
 /* Project detail */
@@ -401,21 +420,14 @@ body.overlay-open {
     align-items: start;
 }
 
-.project-detail__image {
-    width: 100%;
-    height: auto;
-    display: block;
-    background: #e7e8e8;
-}
-
-.project-detail__extras {
-    margin-top: 16px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.project-detail__media {
+    display: flex;
+    flex-direction: column;
     gap: 16px;
+    align-items: stretch;
 }
 
-.project-detail__extras img {
+.project-detail__image {
     width: 100%;
     height: auto;
     display: block;
@@ -428,7 +440,11 @@ body.overlay-open {
 }
 
 .project-detail__eyebrow {
-    margin-bottom: 16px;
+    margin: 0 0 16px;
+    font-size: 12px;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: rgba(3, 3, 3, 0.72);
 }
 
@@ -447,10 +463,6 @@ body.overlay-open {
     max-width: 46ch;
 }
 
-.project-detail__back {
-    margin-top: 28px;
-}
-
 .overlay-text-link {
     appearance: none;
     border: 0;
@@ -463,6 +475,11 @@ body.overlay-open {
     line-height: 1.4;
     cursor: pointer;
     text-decoration: none;
+}
+
+.project-detail__visit {
+    display: inline-block;
+    margin-top: 48px;
 }
 
 /* About */
@@ -489,7 +506,11 @@ body.overlay-open {
 }
 
 .about-layout__caption {
-    margin-top: 10px;
+    margin: 10px 0 0;
+    font-size: 12px;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: rgba(3, 3, 3, 0.72);
 }
 
@@ -506,7 +527,11 @@ body.overlay-open {
 }
 
 .about-detail__label {
-    margin-bottom: 6px;
+    margin: 0 0 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: rgba(3, 3, 3, 0.72);
 }
 
@@ -524,29 +549,6 @@ body.overlay-open {
     align-items: start;
 }
 
-.contact-layout__details {
-    border-top: 1px solid rgba(3, 3, 3, 0.18);
-}
-
-.contact-block {
-    display: grid;
-    grid-template-columns: 120px minmax(0, 1fr);
-    gap: 16px;
-    padding: 18px 0;
-    border-bottom: 1px solid rgba(3, 3, 3, 0.18);
-}
-
-.contact-block__label {
-    color: rgba(3, 3, 3, 0.72);
-    padding-top: 4px;
-}
-
-.contact-block__value {
-    margin: 0;
-    font-size: 18px;
-    line-height: 1.5;
-}
-
 .contact-block__links {
     display: flex;
     flex-wrap: wrap;
@@ -558,14 +560,18 @@ body.overlay-open {
     text-decoration: none;
     font-size: 18px;
     line-height: 1.5;
+    display: inline-block;
+}
+
+.contact-block__links .contact-block__link:hover,
+.contact-block__links .contact-block__link:focus-visible {
+    font-style: normal;
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 /* Responsive */
 @media (max-width: 1100px) {
-    .projects-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
     .project-detail__layout,
     .about-layout,
     .contact-layout {
@@ -579,94 +585,45 @@ body.overlay-open {
 }
 
 @media (max-width: 700px) {
+    :root {
+        --overlay-gutter: 16px;
+    }
+
     .overlay {
-        padding: 18px;
+        padding: 76px var(--overlay-gutter) 16px;
     }
 
     .overlay__panel {
-        min-height: calc(100vh - 36px);
+        min-height: calc(100vh - 92px);
         padding: 4px 0 28px;
     }
 
     .overlay__topbar {
-        margin-bottom: 34px;
+        margin-bottom: 24px;
     }
 
-    .overlay__header {
-        grid-template-columns: 1fr;
-        gap: 10px;
-        margin-bottom: 28px;
-        padding-bottom: 20px;
-    }
-
-    .overlay__index,
-    .overlay__title,
-    .overlay__lede {
-        grid-column: auto;
-    }
-
-    .overlay__index {
-        padding-top: 0;
-    }
-
-    .overlay__lede,
     .overlay__paragraph {
         font-size: 16px;
     }
 
     .projects-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 22px 14px;
-    }
-
-    .project-card__title {
-        font-size: 16px;
-    }
-
-    .contact-block {
-        grid-template-columns: 1fr;
-        gap: 8px;
-    }
-
-    .contact-block__label {
-        padding-top: 0;
-    }
-}
-
-@media (max-width: 420px) {
-    .projects-grid {
         grid-template-columns: 1fr;
     }
-}
-/* Overlay transition patch */
-.overlay {
-    display: block !important;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition: opacity 320ms ease, visibility 0s linear 320ms;
-}
 
-.overlay.is-active {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition: opacity 320ms ease, visibility 0s linear 0s;
-}
+    .project-card__title-overlay {
+        font-size: 12px;
+    }
 
-.overlay__panel {
-    transform: translateY(10px);
-    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.overlay.is-active .overlay__panel {
-    transform: translateY(0);
+    .project-detail__image {
+        width: 100%;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .site-nav a,
     .overlay,
     .overlay__panel,
-    .project-card__media img {
-        transition: none !important;
+    .project-card__title-overlay {
+        transition: none;
     }
 }
