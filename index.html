@@ -11,9 +11,14 @@
 </head>
 <body>
     <nav class="site-nav" aria-label="Primary">
-        <a href="#projects" data-overlay="projects">Projects</a>
-        <a href="#about" data-overlay="about">About</a>
-        <a href="#contact" data-overlay="contact">Contact</a>
+        <a class="site-brand" href="#home" data-home aria-label="Go to homepage">
+            <img src="assets/logo.svg" alt="Faisal Collinet logo" class="site-brand__logo">
+        </a>
+        <div class="site-nav__links">
+            <a href="#projects" data-overlay="projects">Projects</a>
+            <a href="#about" data-overlay="about">About</a>
+            <a href="#contact" data-overlay="contact">Contact</a>
+        </div>
     </nav>
 
     <main class="hero">
@@ -22,6 +27,11 @@
             <img class="wordmark" src="assets/wordmark.svg" alt="Faisal Collinet">
         </div>
     </main>
+
+    <div class="home-meta" aria-label="Homepage information">
+        <p class="home-meta__location">Brussels [BE] <span class="home-meta__separator" aria-hidden="true">&mdash;</span> <time id="brussels-time" class="home-meta__time">--:-- --</time></p>
+        <p class="home-meta__copyright">&copy; Faisal Collinet</p>
+    </div>
 
     <!-- Projects Overlay -->
     <section class="overlay" id="overlay-projects" data-overlay="projects" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Projects">

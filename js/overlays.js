@@ -73,10 +73,12 @@
   // ---------- DOM refs ----------
   const body = document.body;
   const navLinks = Array.from(document.querySelectorAll('.site-nav a[data-overlay]'));
+  const homeLink = document.querySelector('[data-home]');
   const overlays = Array.from(document.querySelectorAll('.overlay'));
   const projectsGrid = document.getElementById('projects-grid');
   const projectDetail = document.getElementById('project-detail');
   const projectDetailContent = document.getElementById('project-detail-content');
+  const brusselsTimeEl = document.getElementById('brussels-time');
 
   // ---------- State ----------
   // Stack of overlay names for context-aware closing (e.g. detail -> projects)
@@ -389,6 +391,34 @@
     });
   });
 
+  function closeAllOverlays() {
+    if (!overlayStack.length) return;
+    overlayStack = [];
+    overlays.forEach((o) => {
+      o.classList.remove('is-active');
+      o.setAttribute('aria-hidden', 'true');
+    });
+    setActiveNav(null);
+    unlockScroll();
+    restoreFocus();
+    history.replaceState(null, '', '#');
+  }
+
+  if (homeLink) {
+    homeLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      // Close any active overlay and return to the main homepage.
+      if (isAnyOverlayOpen()) {
+        closeAllOverlays();
+      } else {
+        setActiveNav(null);
+        unlockScroll();
+        history.replaceState(null, '', '#');
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
   // Close buttons
   overlays.forEach((overlay) => {
     overlay.addEventListener('click', (e) => {
@@ -497,6 +527,41 @@
     });
   }
 
+  // ---------- Brussels live clock (homepage meta) ----------
+  function updateBrusselsTime() {
+    if (!brusselsTimeEl) return;
+    try {
+      const now = new Date();
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Europe/Brussels',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      }).formatToParts(now);
+
+      const hour = parts.find((p) => p.type === 'hour')?.value || '--';
+      const minute = parts.find((p) => p.type === 'minute')?.value || '--';
+      const dayPeriod = (parts.find((p) => p.type === 'dayPeriod')?.value || '').toUpperCase();
+      brusselsTimeEl.textContent = `${hour}:${minute} ${dayPeriod}`.trim();
+      brusselsTimeEl.dateTime = now.toISOString();
+    } catch (e) {
+      // Fallback: leave placeholder
+    }
+  }
+
+  function startBrusselsClock() {
+    if (!brusselsTimeEl) return;
+    updateBrusselsTime();
+
+    // Update every minute, aligned to the next minute boundary.
+    const now = new Date();
+    const msUntilNextMinute = (60 - now.getSeconds()) * 1000 - now.getMilliseconds();
+    window.setTimeout(() => {
+      updateBrusselsTime();
+      window.setInterval(updateBrusselsTime, 60000);
+    }, Math.max(0, msUntilNextMinute));
+  }
+
   // ---------- Hash routing (initial load / simple deep links) ----------
   function handleInitialHash() {
     const hash = (window.location.hash || '').replace('#', '').trim();
@@ -520,8 +585,12 @@
 
   // Run after DOM ready
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', handleInitialHash);
+    document.addEventListener('DOMContentLoaded', () => {
+      startBrusselsClock();
+      handleInitialHash();
+    });
   } else {
+    startBrusselsClock();
     handleInitialHash();
   }
 
