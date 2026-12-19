@@ -8,15 +8,32 @@
     <title>Faisal Collinet</title>
     <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
     <link rel="stylesheet" href="css/style.css">
+    <noscript><style>.site-loader { display: none !important; }</style></noscript>
 </head>
-<body>
+<body class="is-loading" aria-busy="true">
+    <div id="site-loader" class="site-loader" role="status" aria-live="polite" aria-label="Loading website" aria-busy="true">
+        <div class="site-loader__inner">
+            <p class="site-loader__title">Faisal Collinet</p>
+            <div class="site-loader__meta">
+                <span data-loader-status>Loading</span>
+                <span data-loader-percent>0%</span>
+            </div>
+            <div class="site-loader__track" data-loader-progress role="progressbar" aria-label="Loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <span class="site-loader__bar" data-loader-bar></span>
+            </div>
+        </div>
+    </div>
+    <script>window.__loaderShownAt = performance.now();</script>
+
     <nav class="site-nav" aria-label="Primary">
         <a class="site-brand" href="#home" data-home aria-label="Go to homepage">
             <img src="assets/logo.svg" alt="Faisal Collinet logo" class="site-brand__logo">
         </a>
         <div class="site-nav__links">
-            <a href="#projects" data-overlay="projects">Projects</a>
-            <a href="#about" data-overlay="about">About</a>
+            <a href="#projects" data-overlay="projects" data-label="Projects" aria-label="Projects">Projects</a>
+            <a href="#about" data-overlay="about" data-label="About" aria-label="About">About</a>
+            <a href="https://www.instagram.com/faisal_collinet/" target="_blank" rel="noreferrer noopener" data-social="instagram" data-label="Instagram" aria-label="Instagram">Instagram</a>
+            <a href="https://www.linkedin.com/in/faisal-collinet-2251b5232/" target="_blank" rel="noreferrer noopener" data-social="linkedin" data-label="LinkedIn" aria-label="LinkedIn">LinkedIn</a>
         </div>
     </nav>
 
@@ -75,18 +92,21 @@
                 </div>
                 <div class="about-layout__content">
                     <div class="about-layout__bio">
-                        <p class="overlay__paragraph">I�m Faisal, a visual storyteller at Belfius with a background in digital experience design.</p>
-                        <p class="overlay__paragraph">Beyond my work, I find inspiration in contemporary art, fashion and visual culture. Drawn to the unconventional aesthetics of brands like Vetements and Balenciaga, I�m constantly exploring new ways of seeing and creating. In my spare time, I enjoy expressing myself across different creative disciplines, experimenting with ideas, mediums and perspectives.</p>
+                        <p class="overlay__paragraph">I'm Faisal, a visual storyteller at Belfius with a background in digital experience design.</p>
+                        <p class="overlay__paragraph">Beyond my work, I find inspiration in contemporary art, fashion and visual culture. Drawn to the unconventional aesthetics of brands like Vetements and Balenciaga, I'm constantly exploring new ways of seeing and creating. In my spare time, I enjoy expressing myself across different creative disciplines, experimenting with ideas, mediums and perspectives.</p>
                     </div>
                     <div class="about-layout__socials" aria-label="Social links">
-                        <a class="about-layout__social-link" href="https://www.instagram.com/faisal_collinet/" target="_blank" rel="noreferrer noopener">Instagram</a>
-                        <a class="about-layout__social-link" href="https://www.linkedin.com/in/faisal-collinet-2251b5232/" target="_blank" rel="noreferrer noopener">LinkedIn</a>
+                        <a class="about-layout__social-link" data-social="instagram" href="https://www.instagram.com/faisal_collinet/" target="_blank" rel="noreferrer noopener">Instagram</a>
+                        <a class="about-layout__social-link" data-social="linkedin" href="https://www.linkedin.com/in/faisal-collinet-2251b5232/" target="_blank" rel="noreferrer noopener">LinkedIn</a>
                     </div>
                 </div>
             </div>
         </div>
     </section>
     <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+    <script src="js/animations.js"></script>
+    <script src="js/loader.js"></script>
     <script src="js/main.js"></script>
     <script src="js/overlays.js"></script>
 </body>

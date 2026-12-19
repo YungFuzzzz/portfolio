@@ -87,6 +87,7 @@
   const projectDetail = document.getElementById('project-detail');
   const projectDetailContent = document.getElementById('project-detail-content');
   const brusselsTimeEl = document.getElementById('brussels-time');
+  const ANIMATIONS = window.__domAnimations || null;
 
   // ---------- State ----------
   // Stack of overlay names for context-aware closing (e.g. detail -> projects)
@@ -104,6 +105,43 @@
 
   function getOverlayEl(name) {
     return document.querySelector(`.overlay[data-overlay="${name}"]`);
+  }
+
+  function applyOverlayVisibility() {
+    if (!ANIMATIONS) return;
+    overlays.forEach((o) => {
+      const active = o.classList.contains('is-active');
+      ANIMATIONS.setOverlayVisibility(o, active);
+      if (!active) ANIMATIONS.clearOverlayReveal(o);
+    });
+  }
+
+  function getRevealTargets(name) {
+    const el = getOverlayEl(name);
+    if (!el) return [];
+    const topbar = Array.from(el.querySelectorAll('.overlay__eyebrow, .overlay__close'));
+
+    if (name === 'projects') {
+      return topbar.concat(Array.from(el.querySelectorAll('.project-card')));
+    }
+    if (name === 'project-detail') {
+      return topbar.concat(Array.from(el.querySelectorAll(
+        '.project-detail__eyebrow, .project-detail__title, .project-detail__description, .project-detail__visit, .project-detail__image'
+      )));
+    }
+    if (name === 'about') {
+      return topbar.concat(Array.from(el.querySelectorAll(
+        '.about-layout__image-frame, .about-layout__bio .overlay__paragraph, .about-layout__social-link'
+      )));
+    }
+    return topbar;
+  }
+
+  function playOverlayReveal(name) {
+    if (!ANIMATIONS) return;
+    const el = getOverlayEl(name);
+    if (!el || !el.classList.contains('is-active')) return;
+    ANIMATIONS.playOverlayReveal(el, getRevealTargets(name));
   }
 
   function lockScroll() {
@@ -153,6 +191,7 @@
       o.classList.toggle('is-active', isActive);
       o.setAttribute('aria-hidden', isActive ? 'false' : 'true');
     });
+    applyOverlayVisibility();
 
     // Keep nav visible and mark the active section (project detail keeps Projects active).
     const navName = activeName === 'project-detail'
@@ -162,6 +201,7 @@
 
     lockScroll();
     syncOverlayStickyOffset(el);
+    playOverlayReveal(name);
 
     // focus close button for accessibility
     const focusTarget = el.querySelector('[data-overlay-close]') || el;
@@ -200,6 +240,7 @@
         o.classList.toggle('is-active', isActive);
         o.setAttribute('aria-hidden', isActive ? 'false' : 'true');
       });
+      applyOverlayVisibility();
       if (!prev) {
         setActiveNav(null);
         unlockScroll();
@@ -211,6 +252,7 @@
         const focusTarget = prevEl && prevEl.querySelector('[data-overlay-close]');
         if (focusTarget) focusTarget.focus({ preventScroll: true });
         syncOverlayStickyOffset(prevEl);
+        playOverlayReveal(prev);
         const navName = prev === 'project-detail'
           ? (overlayStack.includes('projects') ? 'projects' : null)
           : prev;
@@ -230,6 +272,7 @@
       o.classList.remove('is-active');
       o.setAttribute('aria-hidden', 'true');
     });
+    applyOverlayVisibility();
     setActiveNav(null);
     unlockScroll();
     restoreFocus();
@@ -277,6 +320,7 @@
   // ---------- Renderers ----------
   function renderProjectsGrid() {
     if (!projectsGrid) return;
+    if (ANIMATIONS) ANIMATIONS.clearOverlayReveal(getOverlayEl('projects'));
     // Release shader contexts/listeners from any previous render before replacing cards.
     Array.from(projectsGrid.children).forEach((card) => {
       if (typeof card.__disposeShader === 'function') card.__disposeShader();
@@ -322,6 +366,7 @@
 
   function renderProjectDetail(project) {
     if (!projectDetailContent) return;
+    if (ANIMATIONS) ANIMATIONS.clearOverlayReveal(getOverlayEl('project-detail'));
     projectDetailContent.innerHTML = '';
 
     const layout = document.createElement('div');
@@ -375,34 +420,11 @@
     projectDetailContent.appendChild(layout);
   }
 
-  // ---------- WebGL radial pixel-reconstruction hover effect (Projects grid) ----------
-  // Radial, center-origin pixelation that expands outward and resolves to a clean image.
-  // Per-card WebGL context (small grid of 5 projects). Falls back gracefully.
-  function canUseProjectShader() {
-    const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    if (!finePointer) return false;
-    try {
-      const c = document.createElement('canvas');
-      return !!(c.getContext('webgl') || c.getContext('experimental-webgl'));
-    } catch (e) { return false; }
-  }
-
-  const _projectShaderSupported = canUseProjectShader();
-
-  function attachProjectCardShaderEffect(card, imgEl, imageUrl) {
-    if (!_projectShaderSupported || !card || !imgEl) return;
-    const media = card.querySelector('.project-card__media');
-    if (!media) return;
-
-    const canvas = document.createElement('canvas');
-    canvas.className = 'project-card__shader';
-    canvas.setAttribute('aria-hidden', 'true');
-    media.appendChild(canvas);
-
-    const gl = canvas.getContext('webgl', { premultipliedAlpha: false, alpha: true, antialias: false }) ||
-               canvas.getContext('experimental-webgl');
-    if (!gl) { canvas.remove(); return; }
-
+  // ---------- Shared WebGL radial pixel-reconstruction hover effect ----------
+  // One WebGL context renders every card. Each card keeps its own image texture
+  // and tween state, then copies its shared-context frame into its own 2D canvas.
+  // The shader, crop math, timing, and DOM appearance are unchanged.
+  const projectShaderHost = (() => {
     const vsrc = [
       'attribute vec2 a_pos;',
       'varying vec2 v_uv;',
@@ -413,8 +435,6 @@
       '}'
     ].join('\n');
 
-    // Fragment shader: radial distance field from the exact displayed image centre.
-    // Pixelation is applied only to texture sampling; geometry and canvas size never change.
     const fsrc = [
       'precision mediump float;',
       'varying vec2 v_uv;',
@@ -496,6 +516,14 @@
       '}'
     ].join('\n');
 
+    let canvas = null;
+    let gl = null;
+    let prog = null;
+    let buf = null;
+    let aPos = -1;
+    let uniforms = null;
+    let unavailable = false;
+
     function compile(type, src) {
       const sh = gl.createShader(type);
       gl.shaderSource(sh, src);
@@ -504,33 +532,145 @@
       return sh;
     }
 
-    const vs = compile(gl.VERTEX_SHADER, vsrc);
-    const fs = compile(gl.FRAGMENT_SHADER, fsrc);
-    if (!vs || !fs) { canvas.remove(); return; }
-    const prog = gl.createProgram();
-    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { canvas.remove(); return; }
-    gl.useProgram(prog);
+    function destroy() {
+      unavailable = true;
+      if (!gl) return;
+      if (buf) gl.deleteBuffer(buf);
+      if (prog) gl.deleteProgram(prog);
+      buf = null;
+      prog = null;
+      uniforms = null;
+      aPos = -1;
+    }
 
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
-    const aPos = gl.getAttribLocation(prog, 'a_pos');
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    function get() {
+      if (gl && prog) return true;
+      if (unavailable || gl) return false;
 
-    const uTex = gl.getUniformLocation(prog, 'u_tex');
-    const uRes = gl.getUniformLocation(prog, 'u_resolution');
-    const uCoverScale = gl.getUniformLocation(prog, 'u_coverScale');
-    const uProgress = gl.getUniformLocation(prog, 'u_progress');
+      try {
+        canvas = document.createElement('canvas');
+        const options = {
+          premultipliedAlpha: false,
+          alpha: true,
+          antialias: false,
+          preserveDrawingBuffer: true
+        };
+        gl = canvas.getContext('webgl', options) || canvas.getContext('experimental-webgl', options);
+        if (!gl) { unavailable = true; canvas = null; return false; }
 
-    const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,0]));
+        const vs = compile(gl.VERTEX_SHADER, vsrc);
+        const fs = compile(gl.FRAGMENT_SHADER, fsrc);
+        if (!vs || !fs) {
+          if (vs) gl.deleteShader(vs);
+          if (fs) gl.deleteShader(fs);
+          destroy();
+          return false;
+        }
+
+        prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { destroy(); return false; }
+
+        gl.useProgram(prog);
+        buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+          -1, -1, 1, -1, -1, 1,
+          -1, 1, 1, -1, 1, 1
+        ]), gl.STATIC_DRAW);
+        aPos = gl.getAttribLocation(prog, 'a_pos');
+        uniforms = {
+          tex: gl.getUniformLocation(prog, 'u_tex'),
+          res: gl.getUniformLocation(prog, 'u_resolution'),
+          coverScale: gl.getUniformLocation(prog, 'u_coverScale'),
+          progress: gl.getUniformLocation(prog, 'u_progress')
+        };
+        return true;
+      } catch (e) {
+        destroy();
+        return false;
+      }
+    }
+
+    function createTexture() {
+      if (!get()) return null;
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
+      return tex;
+    }
+
+    function uploadTexture(tex, image) {
+      if (!get() || !tex || !image) return false;
+      try {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        return true;
+      } catch (e) { return false; }
+    }
+
+    function deleteTexture(tex) {
+      if (gl && tex) gl.deleteTexture(tex);
+    }
+
+    function draw(tex, width, height, coverScale, progress) {
+      if (!get() || !tex) return null;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+
+      gl.viewport(0, 0, width, height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(uniforms.tex, 0);
+      gl.uniform2f(uniforms.res, width, height);
+      gl.uniform2fv(uniforms.coverScale, coverScale);
+      gl.uniform1f(uniforms.progress, progress);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      return canvas;
+    }
+
+    return { get, createTexture, uploadTexture, deleteTexture, draw };
+  })();
+
+  function canUseProjectShader() {
+    const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (!finePointer) return false;
+    return projectShaderHost.get();
+  }
+
+  const _projectShaderSupported = canUseProjectShader();
+
+  function attachProjectCardShaderEffect(card, imgEl, imageUrl) {
+    if (!_projectShaderSupported || !card || !imgEl) return;
+    const media = card.querySelector('.project-card__media');
+    if (!media) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'project-card__shader';
+    canvas.setAttribute('aria-hidden', 'true');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    media.appendChild(canvas);
+
+    const tex = projectShaderHost.createTexture();
+    if (!tex) { canvas.remove(); return; }
 
     // progress: 0 = clean (initial), 1 = radial wave has expanded & resolved to clean.
     let imageReady = false;
@@ -551,10 +691,7 @@
     sourceImg.onload = function () {
       if (disposed) return;
       imageReady = true;
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sourceImg); }
-      catch (e) { dispose(); return; }
+      if (!projectShaderHost.uploadTexture(tex, sourceImg)) { dispose(); return; }
       render();
     };
     sourceImg.onerror = function () { if (!disposed) dispose(); };
@@ -570,7 +707,6 @@
       const w = Math.max(1, Math.round(rect.width * dpr));
       const h = Math.max(1, Math.round(rect.height * dpr));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      gl.viewport(0, 0, canvas.width, canvas.height);
     }
 
     // Match the DOM image's object-fit: cover crop so the shader never changes
@@ -593,16 +729,10 @@
       if (!imageReady || disposed) return;
       resize();
       updateCoverScale();
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.useProgram(prog);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.uniform1i(uTex, 0);
-      gl.uniform2f(uRes, canvas.width, canvas.height);
-      gl.uniform2fv(uCoverScale, coverScale);
-      gl.uniform1f(uProgress, progress);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      const source = projectShaderHost.draw(tex, canvas.width, canvas.height, coverScale, progress);
+      if (!source) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
     }
 
     function startTween(to, duration) {
@@ -697,16 +827,37 @@
       sourceImg.onerror = null;
       card.classList.remove('is-shader-active');
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
-      gl.deleteBuffer(buf);
-      gl.deleteTexture(tex);
-      gl.deleteProgram(prog);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
+      projectShaderHost.deleteTexture(tex);
       if (card.__disposeShader === dispose) card.__disposeShader = null;
     }
 
     card.__disposeShader = dispose;
   }
+
+  // ---------- Shared social links ----------
+  // Nav links are the single source for external destinations and behaviour.
+  // About links mirror them; there are no separate click handlers or duplicated logic.
+  function syncSocialLinks() {
+    const sources = new Map();
+    Array.from(document.querySelectorAll('.site-nav__links a[data-social]')).forEach((link) => {
+      const key = link.dataset.social;
+      if (key) sources.set(key, link);
+    });
+
+    Array.from(document.querySelectorAll('[data-social]')).forEach((link) => {
+      if (link.closest('.site-nav__links')) return;
+      const source = sources.get(link.dataset.social);
+      if (!source) return;
+
+      link.href = source.href;
+      if (source.target) link.setAttribute('target', source.target);
+      else link.removeAttribute('target');
+      if (source.rel) link.setAttribute('rel', source.rel);
+      else link.removeAttribute('rel');
+    });
+  }
+
+  syncSocialLinks();
 
   // ---------- Wire nav ----------
   navLinks.forEach((link) => {
@@ -725,6 +876,7 @@
       o.classList.remove('is-active');
       o.setAttribute('aria-hidden', 'true');
     });
+    applyOverlayVisibility();
     setActiveNav(null);
     unlockScroll();
     restoreFocus();
@@ -929,5 +1081,5 @@
   }
 
   // Expose for debugging (non-intrusive)
-  window.__portfolio = { PROJECTS, openProjectDetail, openRootOverlay, closeOverlay };
+  window.__portfolio = { PROJECTS, openProjectDetail, openRootOverlay, closeOverlay, syncSocialLinks };
 })();

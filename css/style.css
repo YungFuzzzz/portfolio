@@ -4,7 +4,6 @@
     --foreground: #030303;
     --text-size: 16px;
     --overlay-max-width: 1680px;
-    --overlay-gutter: 28px;
 }
 
 * {
@@ -32,6 +31,88 @@ body {
     font-size: var(--text-size);
     line-height: 1.35;
     -webkit-font-smoothing: antialiased;
+}
+
+/* ==========================================
+   Essential asset loader
+   ========================================== */
+
+.site-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: var(--background);
+    color: var(--foreground);
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+}
+
+.site-loader.is-complete {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 520ms;
+}
+
+.site-loader[hidden] {
+    display: none;
+}
+
+.site-loader__inner {
+    width: min(320px, 80vw);
+}
+
+.site-loader__title {
+    margin: 0 0 22px;
+    font-size: 14px;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.site-loader__meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 0 0 10px;
+    font-size: 11px;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    color: rgba(3, 3, 3, 0.62);
+    font-variant-numeric: tabular-nums;
+}
+
+.site-loader__track {
+    height: 1px;
+    overflow: hidden;
+    background: rgba(3, 3, 3, 0.16);
+}
+
+.site-loader__bar {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--foreground);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* GSAP owns loader motion when available; CSS remains the no-GSAP fallback. */
+html.gsap-ready .site-loader,
+html.gsap-ready .site-loader.is-complete {
+    opacity: 1;
+    visibility: visible;
+    transition: none;
+}
+
+html.gsap-ready .site-loader__bar {
+    transition: none;
 }
 
 a {
@@ -84,13 +165,41 @@ a {
     transition: color 150ms ease;
 }
 
+/* Hover styling is drawn in an absolutely positioned layer so it cannot
+   change text metrics or move any navigation item. */
+.site-nav__links a {
+    position: relative;
+    display: inline-block;
+    vertical-align: baseline;
+    white-space: nowrap;
+}
+
+.site-nav__links a::after {
+    content: attr(data-label);
+    position: absolute;
+    inset: 0;
+    color: var(--foreground);
+    font-style: italic;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    transition: opacity 150ms ease;
+}
+
 .site-nav__links a:hover,
 .site-nav__links a:focus-visible,
 .site-nav__links a.is-active {
-    color: inherit;
+    color: transparent;
     background: transparent;
-    font-style: italic;
-    text-decoration: underline;
+    text-decoration: none;
+}
+
+.site-nav__links a:hover::after,
+.site-nav__links a:focus-visible::after,
+.site-nav__links a.is-active::after {
+    opacity: 1;
 }
 
 .site-brand:hover,
@@ -246,6 +355,17 @@ body.overlay-open {
     visibility: visible;
     pointer-events: auto;
     transition: opacity 320ms ease, visibility 0s linear 0s;
+}
+
+/* GSAP owns overlay opacity/visibility when available; CSS stays as fallback. */
+html.gsap-ready .overlay,
+html.gsap-ready .overlay.is-active {
+    transition: none;
+}
+
+html.gsap-ready .overlay.is-active {
+    opacity: 0;
+    visibility: hidden;
 }
 
 .overlay__panel {
@@ -562,29 +682,6 @@ body.overlay-open {
     line-height: 1.7;
 }
 
-.about-layout__details {
-    margin-top: 28px;
-    padding-top: 20px;
-    border-top: 1px solid rgba(3, 3, 3, 0.18);
-    display: grid;
-    gap: 18px;
-}
-
-.about-detail__label {
-    margin: 0 0 6px;
-    font-size: 12px;
-    line-height: 1.2;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: rgba(3, 3, 3, 0.72);
-}
-
-.about-detail__value {
-    margin: 0;
-    font-size: 17px;
-    line-height: 1.6;
-}
-
 .about-layout__socials {
     display: flex;
     flex-wrap: wrap;
@@ -665,21 +762,12 @@ body.overlay-open {
         line-height: 1.6;
     }
 
-    .about-layout__details {
-        margin-top: 16px;
-        padding-top: 14px;
-    }
-
     .about-layout__socials {
         padding-top: 14px;
     }
 }
 
 @media (max-width: 700px) {
-    :root {
-        --overlay-gutter: 16px;
-    }
-
     .overlay {
         padding: 0;
     }
@@ -716,7 +804,10 @@ body.overlay-open {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .site-loader,
+    .site-loader__bar,
     .site-nav a,
+    .site-nav__links a::after,
     .overlay,
     .overlay__panel,
     .project-card__title-overlay {

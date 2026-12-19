@@ -23,6 +23,8 @@ const RING_IMAGES = [
     "assets/img/stapler.webp",
 ];
 
+const SITE_LOADER = window.__siteLoader || null;
+
 /* -------------------------------------------------------------------------- */
 /*  CONFIGURATION — tune the look & feel here                                 */
 /* -------------------------------------------------------------------------- */
@@ -87,7 +89,15 @@ const CONFIG = {
 
 (function initImageRing() {
     const container = document.getElementById("ring-stage");
-    if (!container || typeof THREE === "undefined") return;
+    const finishInitTask = () => {
+        if (SITE_LOADER) SITE_LOADER.finishTask("ring-init");
+    };
+
+    if (!container || typeof THREE === "undefined") {
+        finishInitTask();
+        if (SITE_LOADER) SITE_LOADER.begin();
+        return;
+    }
 
     const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -100,7 +110,14 @@ const CONFIG = {
     camera.position.set(0, 0, 8);
     camera.lookAt(0, 0, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    let renderer;
+    try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch (error) {
+        finishInitTask();
+        if (SITE_LOADER) SITE_LOADER.begin();
+        return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x000000, 0);
     // Depth testing lets the ring pass both in front of and behind the flat wordmark plane.
@@ -133,6 +150,7 @@ const CONFIG = {
     loader.setCrossOrigin("anonymous");
 
     const segments = [];
+    const segmentsByUrl = new Map();
 
     function makePlaceholderTexture() {
         const c = document.createElement("canvas");
@@ -144,6 +162,40 @@ const CONFIG = {
         const t = new THREE.CanvasTexture(c);
         t.colorSpace = THREE.SRGBColorSpace;
         return t;
+    }
+
+    // Cover-fit within a segment's own UV range. Every segment has the same
+    // arc length and height, so one texture setup can be shared by repeats.
+    function configureRingTexture(tex, targets) {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.generateMipmaps = false;
+
+        const img = tex.image;
+        if (img && img.width && img.height) {
+            const segArcLen = ((Math.PI * 2) / COUNT - GAP) * RADIUS;
+            const segAspect = segArcLen / HEIGHT;
+            const imgAspect = img.width / img.height;
+            if (imgAspect > segAspect) {
+                const s = segAspect / imgAspect;
+                tex.repeat.set(s, 1);
+                tex.offset.set((1 - s) / 2, 0);
+            } else {
+                const s = imgAspect / segAspect;
+                tex.repeat.set(1, s);
+                tex.offset.set(0, (1 - s) / 2);
+            }
+        }
+
+        targets.forEach((mesh) => {
+            mesh.material.map = tex;
+            mesh.material.needsUpdate = true;
+        });
+
+        if (prefersReduced) renderOnce();
     }
 
     for (let i = 0; i < COUNT; i++) {
@@ -175,13 +227,18 @@ const CONFIG = {
         const mat = new THREE.MeshBasicMaterial({
             map: makePlaceholderTexture(),
             side: THREE.DoubleSide,
-            transparent: false,
+            // Segments start invisible for the entrance; final state is restored
+            // to the original opaque material once the intro completes.
+            transparent: !prefersReduced,
+            opacity: prefersReduced ? 1 : 0,
             depthWrite: true,
             depthTest: true,
         });
 
         const mesh = new THREE.Mesh(geo, mat);
+        mesh.visible = prefersReduced;
         mesh.userData.index = i;
+        mesh.userData.textureUrl = RING_IMAGES[i];
         mesh.userData.dirX = cx / len;
         mesh.userData.dirZ = cz / len;
         mesh.userData.hover = 0;
@@ -190,109 +247,118 @@ const CONFIG = {
         spinGroup.add(mesh);
         segments.push(mesh);
 
-        // Load image texture with cache-busting to avoid stale/cached images.
-        const src = RING_IMAGES[i] + (RING_IMAGES[i].includes("?") ? "&" : "?") + "_cb=" + Date.now() + "_" + i;
-        loader.load(
-            src,
-            (tex) => {
-                tex.colorSpace = THREE.SRGBColorSpace;
-                tex.minFilter = THREE.LinearFilter;
-                tex.magFilter = THREE.LinearFilter;
-                tex.wrapS = THREE.ClampToEdgeWrapping;
-                tex.wrapT = THREE.ClampToEdgeWrapping;
-                tex.generateMipmaps = false;
-
-                // Cover-fit within the segment's own UV range.
-                const img = tex.image;
-                if (img && img.width && img.height) {
-                    const segArcLen = thetaLength * RADIUS;
-                    const segAspect = segArcLen / HEIGHT;
-                    const imgAspect = img.width / img.height;
-                    if (imgAspect > segAspect) {
-                        const s = segAspect / imgAspect;
-                        tex.repeat.set(s, 1);
-                        tex.offset.set((1 - s) / 2, 0);
-                    } else {
-                        const s = imgAspect / segAspect;
-                        tex.repeat.set(1, s);
-                        tex.offset.set(0, (1 - s) / 2);
-                    }
-                }
-
-                mat.map = tex;
-                mat.needsUpdate = true;
-                if (prefersReduced) renderOnce();
-            },
-            undefined,
-            () => { /* keep placeholder */ }
-        );
+        // All 12 references stay mapped to their segment, but identical URLs
+        // are grouped so each image file is fetched only once.
+        const src = RING_IMAGES[i];
+        if (!segmentsByUrl.has(src)) segmentsByUrl.set(src, []);
+        segmentsByUrl.get(src).push(mesh);
     }
+
+    segmentsByUrl.forEach((targets, src) => {
+        if (SITE_LOADER) {
+            SITE_LOADER.loadTexture(src, `ring:${src}`, (tex) => configureRingTexture(tex, targets));
+        } else {
+            loader.load(src, (tex) => configureRingTexture(tex, targets));
+        }
+    });
 
     // --- Wordmark in 3D (flat plane) so ring can pass in front/behind it ---
     // Kept as a flat 2D SVG plane at the center (z = 0), undistorted.
     const wordmarkGroup = new THREE.Group();
     scene.add(wordmarkGroup);
 
+    function prepareWordmarkTexture(img) {
+        const aspect = img.naturalWidth / img.naturalHeight;
+        const w = CONFIG.WORDMARK_WIDTH;
+        const h = w / aspect;
+
+        // Render at higher resolution for crisp display on high-DPR/mobile/Windows screens.
+        // Cap to GPU max texture size to avoid mobile/Windows WebGL failures.
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const maxTex = (renderer.capabilities && renderer.capabilities.maxTextureSize) ? renderer.capabilities.maxTextureSize : 4096;
+        const maxW = Math.min(4096, maxTex);
+        const baseW = img.naturalWidth || 2458;
+        const baseH = img.naturalHeight || 400;
+        const targetW = Math.min(maxW, Math.round(baseW * Math.max(2, dpr * 2)));
+        const s = targetW / baseW;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(baseW * s);
+        canvas.height = Math.round(baseH * s);
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        tex.needsUpdate = true;
+
+        const geo = new THREE.PlaneGeometry(w, h);
+        const mat = new THREE.MeshBasicMaterial({
+            map: tex,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthWrite: true,
+            depthTest: true,
+            alphaTest: 0.02,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(0, CONFIG.WORDMARK_Y, 0);
+        mesh.renderOrder = 0;
+        wordmarkGroup.add(mesh);
+
+        const wrap = document.querySelector(".wordmark-wrap");
+        if (wrap) wrap.style.opacity = "0";
+        if (prefersReduced) renderOnce();
+    }
+
     function addWordmark() {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = function () {
-            const aspect = img.naturalWidth / img.naturalHeight;
-            const w = CONFIG.WORDMARK_WIDTH;
-            const h = w / aspect;
+        const img = document.querySelector(".wordmark");
+        if (!img) {
+            if (SITE_LOADER) SITE_LOADER.finishTask("wordmark-texture");
+            return;
+        }
 
-            // Render at higher resolution for crisp display on high-DPR/mobile/Windows screens.
-            // Cap to GPU max texture size to avoid mobile/Windows WebGL failures.
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const maxTex = (renderer.capabilities && renderer.capabilities.maxTextureSize) ? renderer.capabilities.maxTextureSize : 4096;
-            const maxW = Math.min(4096, maxTex);
-            const baseW = img.naturalWidth || 2458;
-            const baseH = img.naturalHeight || 400;
-            const targetW = Math.min(maxW, Math.round(baseW * Math.max(2, dpr * 2)));
-            const s = targetW / baseW;
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.round(baseW * s);
-            canvas.height = Math.round(baseH * s);
-            const ctx = canvas.getContext("2d");
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = "high";
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const prepare = () => {
+            try {
+                prepareWordmarkTexture(img);
+            } catch (error) {
+                const wrap = document.querySelector(".wordmark-wrap");
+                if (wrap) wrap.style.opacity = "1";
+            }
+        };
 
-            const tex = new THREE.CanvasTexture(canvas);
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.minFilter = THREE.LinearFilter;
-            tex.magFilter = THREE.LinearFilter;
-            tex.generateMipmaps = false;
-            tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-            tex.needsUpdate = true;
-
-            const geo = new THREE.PlaneGeometry(w, h);
-            const mat = new THREE.MeshBasicMaterial({
-                map: tex,
-                transparent: true,
-                side: THREE.DoubleSide,
-                depthWrite: true,
-                depthTest: true,
-                alphaTest: 0.02,
+        if (SITE_LOADER) {
+            SITE_LOADER.addTask("wordmark-texture");
+            SITE_LOADER.trackImageElement(img, "image:wordmark").then((ok) => {
+                if (ok) prepare();
+                else {
+                    const wrap = document.querySelector(".wordmark-wrap");
+                    if (wrap) wrap.style.opacity = "1";
+                }
+                SITE_LOADER.finishTask("wordmark-texture");
             });
-            const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(0, CONFIG.WORDMARK_Y, 0);
-            mesh.renderOrder = 0;
-            wordmarkGroup.add(mesh);
+            return;
+        }
 
-            const dom = document.querySelector(".wordmark-wrap");
-            if (dom) dom.style.opacity = "0";
-            if (prefersReduced) renderOnce();
-        };
-        img.onerror = function () {
-            const dom = document.querySelector(".wordmark-wrap");
-            if (dom) dom.style.opacity = "1";
-        };
-        // cache-bust wordmark too
-        img.src = "assets/wordmark.svg?_cb=" + Date.now();
+        if (img.complete && img.naturalWidth > 0) {
+            prepare();
+        } else {
+            img.addEventListener("load", prepare, { once: true });
+            img.addEventListener("error", () => {
+                const wrap = document.querySelector(".wordmark-wrap");
+                if (wrap) wrap.style.opacity = "1";
+            }, { once: true });
+        }
     }
     addWordmark();
+
+    finishInitTask();
 
     // --- Sizing ---
     function resize() {
@@ -338,6 +404,13 @@ const CONFIG = {
     }
 
     function updateHover() {
+        // The entrance must stay independent of pointer movement, including
+        // hover pop-out. Raycasting/clicks are still handled separately.
+        if (intro.active && intro.started) {
+            clearHoverState();
+            return;
+        }
+
         if (!hasPointer) {
             clearHoverState();
             return;
@@ -395,6 +468,9 @@ const CONFIG = {
     let lastPointerMoveTime = 0;
 
     function updateMagneticTarget(clientX, clientY) {
+        // No magnetic target is accumulated while the entrance is playing.
+        if (intro.active && intro.started) return;
+
         const rect = container.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
 
@@ -512,6 +588,101 @@ const CONFIG = {
     // --- Animation ---
     let rafId = null;
     let last = 0;
+    let spinPhase = 0;
+
+    // Entrance state is data only. The RAF loop below is the sole writer to
+    // the Three.js transforms that use it.
+    const intro = {
+        active: !prefersReduced,
+        started: false,
+        duration: 1750,
+        elapsed: 0,
+        linear: 0,
+        spinOffset: 0,
+        scale: 0.78,
+        rotXOffset: 0,
+        rotZOffset: 0,
+        posXOffset: 0,
+        posYOffset: 0
+    };
+    let introCursorReleased = false;
+
+    function introEase(t) {
+        return 1 - Math.pow(1 - t, 4);
+    }
+
+    function segmentIntro(index, linear) {
+        if (!intro.active) return 1;
+        const staggerSpan = 0.42;
+        const delay = (index / COUNT) * staggerSpan;
+        const t = Math.max(0, Math.min(1, (linear - delay) / (1 - staggerSpan)));
+        return introEase(t);
+    }
+
+    function updateIntro(dt) {
+        if (!intro.active || !intro.started) return intro.linear;
+
+        intro.elapsed = Math.min(intro.duration, intro.elapsed + dt);
+        intro.linear = intro.elapsed / intro.duration;
+
+        if (intro.elapsed >= intro.duration) {
+            intro.active = false;
+            intro.linear = 1;
+        }
+        return intro.linear;
+    }
+
+    function computeIntroState(linear) {
+        if (!intro.active) {
+            intro.spinOffset = 0;
+            intro.scale = 1;
+            intro.rotXOffset = 0;
+            intro.rotZOffset = 0;
+            intro.posXOffset = 0;
+            intro.posYOffset = 0;
+            return;
+        }
+
+        const eased = introEase(linear);
+        const fade = 1 - eased;
+        const wave = Math.sin(linear * Math.PI * 2);
+
+        intro.spinOffset = fade * -1.2 + wave * fade * 0.22;
+        intro.scale = 0.78 + 0.22 * eased;
+        intro.rotXOffset = fade * -0.42 + Math.sin(linear * Math.PI) * fade * 0.12;
+        intro.rotZOffset = fade * 0.38 + Math.sin(linear * Math.PI * 1.5) * fade * 0.1;
+        intro.posXOffset = fade * 0.14;
+        intro.posYOffset = fade * -0.28;
+    }
+
+    function startIntro() {
+        if (prefersReduced || !intro.active || intro.started) return;
+        intro.started = true;
+        intro.elapsed = 0;
+        intro.linear = 0;
+        introCursorReleased = false;
+
+        // Discard any cursor state accumulated while the loader was visible.
+        // The RAF loop applies the clean base pose before intro offsets.
+        resetMagneticTarget();
+        magnetX = 0;
+        magnetY = 0;
+        magnetRotX = 0;
+        magnetRotZ = 0;
+        for (let i = 0; i < segments.length; i++) {
+            segments[i].userData.hover = 0;
+            segments[i].userData.hoverTarget = 0;
+        }
+        clearHoverState();
+    }
+
+    function releaseIntroCursor() {
+        if (introCursorReleased) return;
+        introCursorReleased = true;
+        // Establish the target from the last known cursor position. The normal
+        // easing then takes over, so there is no one-frame jump.
+        updateMagneticTarget(lastPointerX, lastPointerY);
+    }
 
     function renderOnce() {
         renderer.render(scene, camera);
@@ -522,22 +693,54 @@ const CONFIG = {
         const dt = last ? Math.min(48, time - last) : 16;
         last = time;
 
-        // Keep hover in sync while spinning.
-        updateHover();
+        // Advance the entrance first so input handling can use its exact state.
+        const introWasActive = intro.active && intro.started;
+        const introLinear = updateIntro(dt);
+        const introActive = intro.active && intro.started;
 
-        // When cursor stops moving, gently relax the magnetic target back to rest.
-        // (This keeps the interaction feeling like a subtle magnetic nudge, not a fixed offset.)
-        if (magnetActive && (performance.now() - lastPointerMoveTime) > CONFIG.MAGNETIC_IDLE_RETURN_MS) {
-            const relax = Math.pow(CONFIG.MAGNETIC_TARGET_DECAY, dt / 16);
-            magnetTargetX *= relax;
-            magnetTargetY *= relax;
-            magnetTargetRotX *= relax;
-            magnetTargetRotZ *= relax;
+        if (introActive) {
+            // Entrance owns the ring completely: no magnetic target, offset,
+            // hover pop-out or cursor-driven movement is allowed to interfere.
+            magnetTargetX = 0;
+            magnetTargetY = 0;
+            magnetTargetRotX = 0;
+            magnetTargetRotZ = 0;
+            magnetX = 0;
+            magnetY = 0;
+            magnetRotX = 0;
+            magnetRotZ = 0;
+            magnetActive = false;
+            applyMagnetic(1);
+            for (let i = 0; i < segments.length; i++) {
+                segments[i].userData.hover = 0;
+                segments[i].userData.hoverTarget = 0;
+            }
+            clearHoverState();
+        } else {
+            if (introWasActive && !introActive) releaseIntroCursor();
+
+            // Keep hover in sync while spinning.
+            updateHover();
+
+            // When cursor stops moving, gently relax the magnetic target back to rest.
+            // (This keeps the interaction feeling like a subtle magnetic nudge, not a fixed offset.)
+            if (magnetActive && (performance.now() - lastPointerMoveTime) > CONFIG.MAGNETIC_IDLE_RETURN_MS) {
+                const relax = Math.pow(CONFIG.MAGNETIC_TARGET_DECAY, dt / 16);
+                magnetTargetX *= relax;
+                magnetTargetY *= relax;
+                magnetTargetRotX *= relax;
+                magnetTargetRotZ *= relax;
+            }
+
+            // Magnetic follow with smooth damped easing (subtle weight/delay).
+            const magnetEase = 1 - Math.pow(1 - CONFIG.MAGNETIC_EASING, dt / 16);
+            applyMagnetic(magnetEase);
         }
 
-        // Magnetic follow with smooth damped easing (subtle weight/delay).
-        const magnetEase = 1 - Math.pow(1 - CONFIG.MAGNETIC_EASING, dt / 16);
-        applyMagnetic(magnetEase);
+        computeIntroState(introLinear);
+        tiltGroup.position.x += intro.posXOffset;
+        tiltGroup.rotation.x += intro.rotXOffset;
+        tiltGroup.rotation.z += intro.rotZOffset;
 
         // Smooth hover pop per segment (whole image moves as one rigid piece).
         const hoverEase = 1 - Math.pow(1 - CONFIG.HOVER_EASING, dt / 16);
@@ -551,29 +754,58 @@ const CONFIG = {
         for (let i = 0; i < segments.length; i++) {
             const m = segments[i];
             const h = m.userData.hover;
+            const segReveal = segmentIntro(i, introLinear);
+            const assemble = 1 - segReveal;
 
             // Subtle, refined pop-out (rigid, no warp): radial separation in ring plane.
-            const radial = h * CONFIG.HOVER_POP_RADIAL;
+            // During the entrance, the same radial axis assembles the segments.
+            const radial = h * CONFIG.HOVER_POP_RADIAL + assemble * 0.62;
             m.position.x = m.userData.dirX * radial;
-            m.position.y = 0;
+            m.position.y = assemble * (i % 2 === 0 ? 0.16 : -0.16);
             m.position.z = m.userData.dirZ * radial;
 
             // Very slight uniform scale only (no distortion).
-            const s = 1 + h * CONFIG.HOVER_POP_SCALE;
+            const s = (1 + h * CONFIG.HOVER_POP_SCALE) * (0.58 + 0.42 * segReveal);
             m.scale.set(s, s, s);
+
+            // Per-segment visibility follows the same staggered progress as its
+            // existing transform animation: invisible until its own start, then
+            // eased in with that segment. Final state restores opaque materials.
+            if (!prefersReduced) {
+                const mat = m.material;
+                if (introActive || !intro.started) {
+                    const opacity = Math.max(0, Math.min(1, segReveal));
+                    if (opacity > 0 && !m.visible) m.visible = true;
+                    else if (opacity === 0 && m.visible) m.visible = false;
+                    if (!mat.transparent) {
+                        mat.transparent = true;
+                        mat.needsUpdate = true;
+                    }
+                    mat.opacity = opacity;
+                } else {
+                    if (!m.visible) m.visible = true;
+                    if (mat.opacity !== 1 || mat.transparent) {
+                        mat.opacity = 1;
+                        mat.transparent = false;
+                        mat.needsUpdate = true;
+                    }
+                }
+            }
         }
 
         // Spin: base + decaying scroll boost (orbit around the wordmark)
         let spinVelocity = baseSpin + scrollBoost;
         spinVelocity = Math.max(-maxSpin, Math.min(maxSpin, spinVelocity));
-        spinGroup.rotation.y += spinVelocity * dt;
+        spinPhase += spinVelocity * dt;
+        spinGroup.rotation.y = spinPhase + intro.spinOffset;
+        spinGroup.scale.setScalar(intro.scale);
 
         // Decay boost smoothly back to base.
         scrollBoost *= Math.pow(CONFIG.SCROLL_DECAY, dt / 16);
         if (Math.abs(scrollBoost) < 0.00001) scrollBoost = 0;
 
-        // Subtle idle bob (added on top of magnetic Y offset)
-        tiltGroup.position.y = CONFIG.RING_BASE_Y + magnetY + Math.sin(time * CONFIG.IDLE_BOB_SPEED) * CONFIG.IDLE_BOB_AMOUNT;
+        // Subtle idle bob (added on top of magnetic and entrance Y offsets)
+        tiltGroup.position.y = CONFIG.RING_BASE_Y + magnetY + intro.posYOffset + Math.sin(time * CONFIG.IDLE_BOB_SPEED) * CONFIG.IDLE_BOB_AMOUNT;
 
         renderer.render(scene, camera);
     }
@@ -598,5 +830,10 @@ const CONFIG = {
         rafId = requestAnimationFrame(animate);
     }
 
-    window.__ring = { scene, camera, renderer, segments, RING_IMAGES, CONFIG };
+    if (SITE_LOADER) SITE_LOADER.onReady(startIntro);
+    else startIntro();
+
+    window.__ring = { scene, camera, renderer, segments, RING_IMAGES, CONFIG, intro };
+
+    if (SITE_LOADER) SITE_LOADER.begin();
 })();
