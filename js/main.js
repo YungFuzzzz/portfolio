@@ -193,6 +193,7 @@ const CONFIG = {
         targets.forEach((mesh) => {
             mesh.material.map = tex;
             mesh.material.needsUpdate = true;
+            mesh.userData.textureReady = true;
         });
 
         if (prefersReduced) renderOnce();
@@ -236,9 +237,12 @@ const CONFIG = {
         });
 
         const mesh = new THREE.Mesh(geo, mat);
-        mesh.visible = prefersReduced;
+        // Hidden until the asset-ready callback; failed textures stay hidden
+        // instead of revealing the temporary placeholder material.
+        mesh.visible = false;
         mesh.userData.index = i;
         mesh.userData.textureUrl = RING_IMAGES[i];
+        mesh.userData.textureReady = false;
         mesh.userData.dirX = cx / len;
         mesh.userData.dirZ = cz / len;
         mesh.userData.hover = 0;
@@ -255,16 +259,23 @@ const CONFIG = {
     }
 
     segmentsByUrl.forEach((targets, src) => {
+        const markFailed = () => {
+            targets.forEach((mesh) => { mesh.userData.textureReady = false; });
+        };
+
         if (SITE_LOADER) {
-            SITE_LOADER.loadTexture(src, `ring:${src}`, (tex) => configureRingTexture(tex, targets));
+            SITE_LOADER.loadTexture(src, `ring:${src}`, (tex) => configureRingTexture(tex, targets))
+                .then((tex) => { if (!tex) markFailed(); });
         } else {
-            loader.load(src, (tex) => configureRingTexture(tex, targets));
+            loader.load(src, (tex) => configureRingTexture(tex, targets), undefined, markFailed);
         }
     });
 
     // --- Wordmark in 3D (flat plane) so ring can pass in front/behind it ---
     // Kept as a flat 2D SVG plane at the center (z = 0), undistorted.
     const wordmarkGroup = new THREE.Group();
+    // Revealed together with the ring once essential assets are ready.
+    wordmarkGroup.visible = false;
     scene.add(wordmarkGroup);
 
     function prepareWordmarkTexture(img) {
@@ -662,7 +673,7 @@ const CONFIG = {
         intro.linear = 0;
         introCursorReleased = false;
 
-        // Discard any cursor state accumulated while the loader was visible.
+        // Discard any cursor state accumulated while assets were preparing.
         // The RAF loop applies the clean base pose before intro offsets.
         resetMagneticTarget();
         magnetX = 0;
@@ -673,7 +684,22 @@ const CONFIG = {
             segments[i].userData.hover = 0;
             segments[i].userData.hoverTarget = 0;
         }
+        wordmarkGroup.visible = true;
         clearHoverState();
+    }
+
+    function showReducedRing() {
+        if (!prefersReduced) return;
+        wordmarkGroup.visible = true;
+        for (let i = 0; i < segments.length; i++) {
+            const mesh = segments[i];
+            if (!mesh.userData.textureReady) continue;
+            mesh.visible = true;
+            mesh.material.opacity = 1;
+            mesh.material.transparent = false;
+            mesh.material.needsUpdate = true;
+        }
+        renderOnce();
     }
 
     function releaseIntroCursor() {
@@ -770,9 +796,19 @@ const CONFIG = {
 
             // Per-segment visibility follows the same staggered progress as its
             // existing transform animation: invisible until its own start, then
-            // eased in with that segment. Final state restores opaque materials.
+            // eased in with that segment. Failed textures never reveal the
+            // temporary placeholder; final state restores opaque materials.
             if (!prefersReduced) {
                 const mat = m.material;
+                if (!m.userData.textureReady) {
+                    if (m.visible || mat.opacity !== 0 || !mat.transparent) {
+                        m.visible = false;
+                        mat.opacity = 0;
+                        mat.transparent = true;
+                        mat.needsUpdate = true;
+                    }
+                    continue;
+                }
                 if (introActive || !intro.started) {
                     const opacity = Math.max(0, Math.min(1, segReveal));
                     if (opacity > 0 && !m.visible) m.visible = true;
@@ -830,8 +866,13 @@ const CONFIG = {
         rafId = requestAnimationFrame(animate);
     }
 
-    if (SITE_LOADER) SITE_LOADER.onReady(startIntro);
-    else startIntro();
+    const onHomeReady = () => {
+        startIntro();
+        showReducedRing();
+    };
+
+    if (SITE_LOADER) SITE_LOADER.onReady(onHomeReady);
+    else onHomeReady();
 
     window.__ring = { scene, camera, renderer, segments, RING_IMAGES, CONFIG, intro };
 

@@ -29,7 +29,6 @@
 
   if (hasGsap) document.documentElement.classList.add("gsap-ready");
 
-  const loaderIntros = new WeakMap();
   const overlayVisibilityTweens = new WeakMap();
   const overlayRevealTimelines = new WeakMap();
   const overlayRevealTargets = new WeakMap();
@@ -47,96 +46,6 @@
     if (!el) return;
     el.style.opacity = visible ? "1" : "0";
     el.style.visibility = visible ? "visible" : "hidden";
-  }
-
-  /* ------------------------------- Loader -------------------------------- */
-
-  function playLoaderIntro(root) {
-    if (!root || !hasGsap || reduced) return;
-    const targets = asArray(root.querySelectorAll(
-      ".site-loader__title, .site-loader__meta, .site-loader__track"
-    ));
-    if (!targets.length) return;
-
-    const tween = gsap.fromTo(
-      targets,
-      { opacity: 0, y: 6 },
-      { opacity: 1, y: 0, duration: 0.42, stagger: 0.06, ease: "power2.out", clearProps: "transform" }
-    );
-    loaderIntros.set(root, tween);
-  }
-
-  function killLoaderIntro(root) {
-    if (!root) return;
-    const tween = loaderIntros.get(root);
-    if (tween) {
-      tween.kill();
-      loaderIntros.delete(root);
-    }
-  }
-
-  function setLoaderProgress(bar, ratio) {
-    if (!bar) return;
-    const value = Math.max(0, Math.min(1, Number(ratio) || 0));
-
-    if (!hasGsap) {
-      bar.style.transform = `scaleX(${value})`;
-      return;
-    }
-
-    if (reduced) {
-      gsap.set(bar, { scaleX: value });
-      return;
-    }
-
-    gsap.to(bar, { scaleX: value, duration: 0.22, ease: "power3.out", overwrite: true });
-  }
-
-  function fadeLoaderWithCss(root, done) {
-    if (!root) { done(); return; }
-
-    const style = window.getComputedStyle(root);
-    const hasTransition = parseFloat(style.transitionDuration || "0s") > 0;
-    if (!hasTransition || reduced) { done(); return; }
-
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      root.removeEventListener("transitionend", onEnd);
-      done();
-    };
-    const onEnd = (event) => {
-      if (event.target === root && event.propertyName === "opacity") finish();
-    };
-
-    root.addEventListener("transitionend", onEnd);
-    window.requestAnimationFrame(() => {
-      if (finished) return;
-      if (parseFloat(window.getComputedStyle(root).opacity || "1") === 0) finish();
-    });
-  }
-
-  function fadeLoader(root, done) {
-    if (!root) { done(); return; }
-    killLoaderIntro(root);
-
-    if (!hasGsap) {
-      fadeLoaderWithCss(root, done);
-      return;
-    }
-
-    const finish = () => {
-      gsap.set(root, { autoAlpha: 0 });
-      done();
-    };
-
-    if (reduced) {
-      finish();
-      return;
-    }
-
-    gsap.to(root, { autoAlpha: 0, duration: 0.52, ease: "power3.out", onComplete: finish });
   }
 
   /* ------------------------------- Homepage ------------------------------ */
@@ -172,9 +81,9 @@
     if (!targets.length) return;
     homeIntroTargets = targets;
 
-    // This finishes before the loader's 0.52s fade ends, so the Three.js ring
-    // intro starts only after the DOM entrance has settled. Only opacity and
-    // transforms are animated; CSS hover/active styling is never overwritten.
+    // This shares the asset-ready callback with the Three.js ring intro, so the
+    // whole homepage enters as one sequence. Only opacity and transforms are
+    // animated; CSS hover/active styling is never overwritten.
     const timeline = gsap.timeline({
       defaults: { ease: "power3.out" },
       onComplete: clearHomeIntro
@@ -292,14 +201,9 @@
     overlayRevealTimelines.set(el, timeline);
   }
 
-  const loaderRoot = document.getElementById("site-loader");
-  if (loaderRoot) playLoaderIntro(loaderRoot);
-
   window.__domAnimations = {
     hasGsap,
     reducedMotion: () => reduced,
-    setLoaderProgress,
-    fadeLoader,
     playHomeIntro,
     clearHomeIntro,
     setOverlayVisibility,
