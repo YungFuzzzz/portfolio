@@ -8,6 +8,10 @@
     <title>Faisal Collinet</title>
     <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/projects.css">
+    <link rel="stylesheet" href="css/about.css">
+    <link rel="stylesheet" href="css/editorial-motion.css">
+    <link rel="stylesheet" href="css/project-detail.css">
     <noscript><style>body.is-loading .site-brand, body.is-loading .site-nav__links, body.is-loading .wordmark-wrap, body.is-loading .home-meta { opacity: 1; }</style></noscript>
 </head>
 <body class="is-loading" aria-busy="true">
@@ -18,8 +22,6 @@
         <div class="site-nav__links">
             <a href="#projects" data-overlay="projects" data-label="Projects" aria-label="Projects">Projects</a>
             <a href="#about" data-overlay="about" data-label="About" aria-label="About">About</a>
-            <a href="https://www.instagram.com/faisal_collinet/" target="_blank" rel="noreferrer noopener" data-social="instagram" data-label="Instagram" aria-label="Instagram">Instagram</a>
-            <a href="https://www.linkedin.com/in/faisal-collinet-2251b5232/" target="_blank" rel="noreferrer noopener" data-social="linkedin" data-label="LinkedIn" aria-label="LinkedIn">LinkedIn</a>
         </div>
     </nav>
 
@@ -35,41 +37,23 @@
         <p class="home-meta__copyright">&copy; Faisal Collinet</p>
     </div>
 
-    <!-- Projects Overlay -->
-    <section class="overlay" id="overlay-projects" data-overlay="projects" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Projects">
-        <div class="overlay__panel">
-            <div class="overlay__topbar">
-                <p class="overlay__eyebrow"> </p>
-                <button type="button" class="overlay__close" data-overlay-close aria-label="Close projects overlay">Close</button>
-            </div>
-            <div class="projects-grid" id="projects-grid" aria-label="Project list">
-                <!-- Project cards rendered dynamically from project data -->
-            </div>
+    <!-- Projects environment -->
+    <section class="view view--projects" id="view-projects" data-view="projects" tabindex="-1" aria-label="Projects" hidden>
+        <div class="cylinder-stage" id="cylinder-stage" tabindex="0" role="region" aria-label="Project cylinder. Use arrow keys to explore and Enter to open the focused project."></div>
+    </section>
+
+    <!-- Project detail page state -->
+    <section class="view view--detail" id="view-project-detail" data-view="project-detail" tabindex="-1" aria-label="Project details" hidden>
+        <button type="button" class="project-detail__close" data-project-close>Close project</button>
+        <div id="project-detail-content">
+            <!-- Project detail rendered dynamically -->
         </div>
     </section>
 
-    <!-- Project Detail Overlay -->
-    <section class="overlay" id="overlay-project-detail" data-overlay="project-detail" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Project details">
-        <div class="overlay__panel">
-            <div class="overlay__topbar">
-                <p class="overlay__eyebrow">Project details</p>
-                <button type="button" class="overlay__close" data-overlay-close aria-label="Close project details">Close</button>
-            </div>
-            <div class="project-detail" id="project-detail">
-                <div id="project-detail-content">
-                    <!-- Project detail rendered dynamically -->
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- About Overlay -->
-    <section class="overlay overlay--about" id="overlay-about" data-overlay="about" aria-hidden="true" role="dialog" aria-modal="true" aria-label="About">
-        <div class="overlay__panel">
-            <div class="overlay__topbar">
-                <p class="overlay__eyebrow"> </p>
-                <button type="button" class="overlay__close" data-overlay-close aria-label="Close about overlay">Close</button>
-            </div>
+    <!-- About page state -->
+    <section class="view view--about" id="view-about" data-view="about" tabindex="-1" aria-label="About" hidden>
+        <div class="about-space" aria-hidden="true"></div>
+        <div class="about-installation">
             <div class="about-layout">
                 <div class="about-layout__media">
                     <div class="about-layout__image-frame">
@@ -77,14 +61,12 @@
                     </div>
                 </div>
                 <div class="about-layout__content">
+                    <h1 class="about-layout__title">Faisal Collinet</h1>
                     <div class="about-layout__bio">
-                        <p class="overlay__paragraph">I'm Faisal, a visual storyteller at Belfius with a background in digital experience design.</p>
-                        <p class="overlay__paragraph">Beyond my work, I find inspiration in contemporary art, fashion and visual culture. Drawn to the unconventional aesthetics of brands like Vetements and Balenciaga, I'm constantly exploring new ways of seeing and creating. In my spare time, I enjoy expressing myself across different creative disciplines, experimenting with ideas, mediums and perspectives.</p>
+                        <p class="view__paragraph">I'm Faisal, a visual storyteller at Belfius with a background in digital experience design.</p>
+                        <p class="view__paragraph">Beyond my work, I find inspiration in contemporary art, fashion and visual culture. Drawn to the unconventional aesthetics of brands like Vetements and Balenciaga, I'm constantly exploring new ways of seeing and creating. In my spare time, I enjoy expressing myself across different creative disciplines, experimenting with ideas, mediums and perspectives.</p>
                     </div>
-                    <div class="about-layout__socials" aria-label="Social links">
-                        <a class="about-layout__social-link" data-social="instagram" href="https://www.instagram.com/faisal_collinet/" target="_blank" rel="noreferrer noopener">Instagram</a>
-                        <a class="about-layout__social-link" data-social="linkedin" href="https://www.linkedin.com/in/faisal-collinet-2251b5232/" target="_blank" rel="noreferrer noopener">LinkedIn</a>
-                    </div>
+                    <button type="button" class="view__back view-text-link" data-home aria-label="Back to homepage">Back to home</button>
                 </div>
             </div>
         </div>
@@ -92,8 +74,13 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
     <script src="js/animations.js"></script>
+    <script src="js/label-widths.js"></script>
     <script src="js/loader.js"></script>
+    <script src="js/project-data.js"></script>
     <script src="js/main.js"></script>
-    <script src="js/overlays.js"></script>
+    <script src="js/projects-scene.js"></script>
+    <script src="js/project-transition.js"></script>
+    <script src="js/about-scene.js"></script>
+    <script src="js/navigation.js"></script>
 </body>
 </html>

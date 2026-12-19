@@ -96,8 +96,7 @@ a {
     transition: color 150ms ease;
 }
 
-/* Hover styling is drawn in an absolutely positioned layer so it cannot
-   change text metrics or move any navigation item. */
+/* Navigation labels retain their native text. Hover is defined in editorial-motion.css. */
 .site-nav__links a {
     position: relative;
     display: inline-block;
@@ -105,39 +104,7 @@ a {
     white-space: nowrap;
 }
 
-.site-nav__links a::after {
-    content: attr(data-label);
-    position: absolute;
-    inset: 0;
-    color: var(--foreground);
-    font-style: italic;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    opacity: 0;
-    pointer-events: none;
-    white-space: nowrap;
-    transition: opacity 150ms ease;
-}
 
-.site-nav__links a:hover,
-.site-nav__links a:focus-visible,
-.site-nav__links a.is-active {
-    color: transparent;
-    background: transparent;
-    text-decoration: none;
-}
-
-.site-nav__links a:hover::after,
-.site-nav__links a:focus-visible::after,
-.site-nav__links a.is-active::after {
-    opacity: 1;
-}
-
-.site-brand:hover,
-.site-brand:focus-visible {
-    opacity: 0.72;
-    outline: none;
-}
 
 .hero {
     position: relative;
@@ -205,7 +172,7 @@ a {
     font-variant-numeric: tabular-nums;
 }
 
-body.overlay-open .home-meta {
+body.view-open .home-meta {
     opacity: 0;
     visibility: hidden;
 }
@@ -260,46 +227,31 @@ body.overlay-open .home-meta {
    Overlay system
    ========================================== */
 
-body.overlay-open {
-    overflow: hidden;
+body.view-open {
+    overflow: visible;
 }
 
-.overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 100;
+.view {
+    position: relative;
+    min-height: 100vh;
+    min-height: 100dvh;
     display: block;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    padding: 0;
     background: #ffffff;
     color: var(--foreground);
-    overflow-y: auto;
-    overflow-x: hidden;
-    -webkit-overflow-scrolling: touch;
-    transition: opacity 320ms ease, visibility 0s linear 320ms;
 }
 
-.overlay.is-active {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition: opacity 320ms ease, visibility 0s linear 0s;
+/* Only the current page participates in layout and keyboard navigation. */
+.view[hidden],
+.hero[hidden],
+.home-meta[hidden] {
+    display: none;
 }
 
-/* GSAP owns overlay opacity/visibility when available; CSS stays as fallback. */
-html.gsap-ready .overlay,
-html.gsap-ready .overlay.is-active {
-    transition: none;
+.view:focus {
+    outline: none;
 }
 
-html.gsap-ready .overlay.is-active {
-    opacity: 0;
-    visibility: hidden;
-}
-
-.overlay__panel {
+.view__panel {
     width: 100%;
     margin: 0;
     min-height: calc(100vh - 28px);
@@ -307,7 +259,7 @@ html.gsap-ready .overlay.is-active {
 }
 
 /* Shared full-width overlay header (sticky as one unit) */
-.overlay__topbar {
+.view__topbar {
     position: sticky;
     top: 0;
     z-index: 5;
@@ -321,7 +273,7 @@ html.gsap-ready .overlay.is-active {
     background: #ffffff;
 }
 
-.overlay__eyebrow {
+.view__eyebrow {
     margin: 0;
     max-width: 560px;
     font-size: 14px;
@@ -331,7 +283,7 @@ html.gsap-ready .overlay.is-active {
     color: rgba(3, 3, 3, 0.78);
 }
 
-.overlay__close {
+.view__back {
     appearance: none;
     border: 0;
     background: transparent;
@@ -349,119 +301,20 @@ html.gsap-ready .overlay.is-active {
     text-decoration: none;
 }
 
-.overlay__close:hover,
-.overlay__close:focus-visible,
-.overlay-text-link:hover,
-.overlay-text-link:focus-visible {
-    font-style: italic;
-    text-decoration: underline;
+.view__back:focus-visible,
+.view-text-link:focus-visible {
     outline: none;
 }
 
-.overlay__paragraph {
+.view__paragraph {
     margin: 0;
     font-size: 18px;
     line-height: 1.65;
     max-width: 760px;
 }
 
-.overlay__paragraph + .overlay__paragraph {
+.view__paragraph + .view__paragraph {
     margin-top: 18px;
-}
-
-/* Projects grid (full-bleed, seamless) */
-.projects-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0;
-    width: 100%;
-    margin: 0;
-}
-
-.project-card {
-    appearance: none;
-    border: 0;
-    padding: 0;
-    margin: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    min-width: 0;
-    position: relative;
-    display: block;
-    overflow: hidden;
-}
-
-.project-card__media {
-    width: 100%;
-    aspect-ratio: 4 / 3;
-    overflow: hidden;
-    background: #e7e8e8;
-    position: relative;
-}
-
-.project-card__media img,
-.project-card__media canvas {
-    width: 100%;
-    height: 100%;
-    display: block;
-    position: absolute;
-    inset: 0;
-}
-
-.project-card__media img {
-    object-fit: cover;
-    filter: grayscale(100%);
-}
-
-.project-card__media canvas {
-    opacity: 0;
-    filter: grayscale(100%);
-    transition: opacity 80ms ease;
-    pointer-events: none;
-}
-
-.project-card.is-shader-active .project-card__media canvas {
-    opacity: 1;
-}
-
-.project-card:focus-visible {
-    outline: 1px solid rgba(3, 3, 3, 0.35);
-    outline-offset: -1px;
-}
-
-.project-card__title-overlay {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    margin: 0;
-    max-width: calc(100% - 32px);
-    font-size: 14px;
-    line-height: 1.2;
-    font-weight: 400;
-    letter-spacing: 0.02em;
-    text-align: center;
-    color: #fff;
-    mix-blend-mode: difference;
-    pointer-events: none;
-    z-index: 2;
-    opacity: 0;
-    transition: opacity 220ms ease;
-}
-
-.project-card:hover .project-card__title-overlay,
-.project-card:focus-visible .project-card__title-overlay,
-.project-card:focus-within .project-card__title-overlay {
-    opacity: 1;
-}
-
-@media (hover: none) {
-    .project-card:active .project-card__title-overlay {
-        opacity: 1;
-    }
 }
 
 /* Project detail */
@@ -526,7 +379,7 @@ html.gsap-ready .overlay.is-active {
     max-width: 46ch;
 }
 
-.overlay-text-link {
+.view-text-link {
     appearance: none;
     border: 0;
     padding: 0;
@@ -546,19 +399,18 @@ html.gsap-ready .overlay.is-active {
 }
 
 /* About */
-.overlay--about {
-    overflow: hidden;
+.view--about {
+    overflow: visible;
 }
 
-.overlay--about .overlay__panel {
-    height: 100dvh;
+.view--about .view__panel {
     min-height: 100dvh;
     padding: 0;
     display: flex;
     flex-direction: column;
 }
 
-.overlay--about .overlay__topbar {
+.view--about .view__topbar {
     margin-bottom: 20px;
     flex: 0 0 auto;
 }
@@ -607,7 +459,7 @@ html.gsap-ready .overlay.is-active {
     max-width: 640px;
 }
 
-.about-layout__bio .overlay__paragraph {
+.about-layout__bio .view__paragraph {
     max-width: 100%;
     font-size: 17px;
     line-height: 1.7;
@@ -629,11 +481,7 @@ html.gsap-ready .overlay.is-active {
     display: inline-block;
 }
 
-.about-layout__social-link:hover,
 .about-layout__social-link:focus-visible {
-    font-style: normal;
-    text-decoration: underline;
-    text-underline-offset: 3px;
     outline: none;
 }
 
@@ -654,23 +502,14 @@ html.gsap-ready .overlay.is-active {
 }
 
 @media (max-width: 900px) {
-    .overlay--about {
-        overflow: hidden;
-    }
-
-    .overlay--about .overlay__panel {
-        height: 100dvh;
-        min-height: 100dvh;
-    }
-
-    .overlay--about .overlay__topbar {
+    .view--about .view__topbar {
         margin-bottom: 16px;
         padding-top: 72px;
     }
 
     .about-layout {
         grid-template-columns: 1fr;
-        grid-template-rows: minmax(0, 38dvh) minmax(0, 1fr);
+        grid-template-rows: minmax(220px, 38dvh) auto;
         gap: 16px;
         padding: 0 16px 16px;
         align-items: stretch;
@@ -685,10 +524,10 @@ html.gsap-ready .overlay.is-active {
         min-height: 0;
         padding-right: 0;
         gap: 12px;
-        overflow: hidden;
+        overflow: visible;
     }
 
-    .about-layout__bio .overlay__paragraph {
+    .about-layout__bio .view__paragraph {
         font-size: 15px;
         line-height: 1.6;
     }
@@ -699,34 +538,26 @@ html.gsap-ready .overlay.is-active {
 }
 
 @media (max-width: 700px) {
-    .overlay {
+    .view {
         padding: 0;
     }
 
-    .overlay__panel {
+    .view__panel {
         min-height: 100vh;
         padding: 0 0 28px;
     }
 
-    .overlay__topbar {
+    .view__topbar {
         margin-bottom: 24px;
         padding-top: 80px;
     }
 
-    .overlay__paragraph {
+    .view__paragraph {
         font-size: 16px;
     }
 
-    .about-layout__bio .overlay__paragraph {
+    .about-layout__bio .view__paragraph {
         font-size: 16px;
-    }
-
-    .projects-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .project-card__title-overlay {
-        font-size: 12px;
     }
 
     .project-detail__image {
@@ -736,10 +567,8 @@ html.gsap-ready .overlay.is-active {
 
 @media (prefers-reduced-motion: reduce) {
     .site-nav a,
-    .site-nav__links a::after,
     .overlay,
-    .overlay__panel,
-    .project-card__title-overlay {
+    .view__panel {
         transition: none;
         animation: none;
     }

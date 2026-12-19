@@ -519,6 +519,7 @@ const CONFIG = {
     }
 
     window.addEventListener("pointermove", (e) => {
+        if (scenePaused) return;
         updateMagneticTarget(e.clientX, e.clientY);
 
         // Hover raycast uses canvas pointer position (only when over the canvas).
@@ -541,12 +542,14 @@ const CONFIG = {
     }, { passive: true });
 
     window.addEventListener("blur", () => {
+        if (scenePaused) return;
         resetMagneticTarget();
         clearHover();
         if (prefersReduced) { applyMagnetic(1); applyHoverStateImmediate(); renderOnce(); }
     });
 
     document.addEventListener("mouseleave", () => {
+        if (scenePaused) return;
         resetMagneticTarget();
         clearHover();
         if (prefersReduced) { applyMagnetic(1); applyHoverStateImmediate(); renderOnce(); }
@@ -560,6 +563,7 @@ const CONFIG = {
     let scrollBoost = 0;
 
     window.addEventListener("wheel", (e) => {
+        if (scenePaused) return;
         const delta = Math.max(-120, Math.min(120, e.deltaY || 0));
         scrollBoost += delta * CONFIG.SCROLL_BOOST;
         scrollBoost = Math.max(-CONFIG.SCROLL_BOOST_CLAMP, Math.min(CONFIG.SCROLL_BOOST_CLAMP, scrollBoost));
@@ -600,6 +604,9 @@ const CONFIG = {
     let rafId = null;
     let last = 0;
     let spinPhase = 0;
+    let scenePaused = false;
+    let pausedAt = 0;
+    let pausedDuration = 0;
 
     // Entrance state is data only. The RAF loop below is the sole writer to
     // the Three.js transforms that use it.
@@ -715,7 +722,9 @@ const CONFIG = {
     }
 
     function animate(time) {
+        if (scenePaused) return;
         rafId = requestAnimationFrame(animate);
+        time -= pausedDuration;
         const dt = last ? Math.min(48, time - last) : 16;
         last = time;
 
@@ -853,7 +862,7 @@ const CONFIG = {
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
             if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-        } else if (!prefersReduced && !rafId) {
+        } else if (!scenePaused && !prefersReduced && !rafId) {
             last = 0;
             rafId = requestAnimationFrame(animate);
         }
@@ -874,7 +883,28 @@ const CONFIG = {
     if (SITE_LOADER) SITE_LOADER.onReady(onHomeReady);
     else onHomeReady();
 
-    window.__ring = { scene, camera, renderer, segments, RING_IMAGES, CONFIG, intro };
+    function pause() {
+        if (scenePaused) return;
+        scenePaused = true;
+        pausedAt = performance.now();
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = null;
+    }
+
+    function resume() {
+        if (!scenePaused) return;
+        const elapsed = performance.now() - pausedAt;
+        pausedDuration += elapsed;
+        if (lastPointerMoveTime) lastPointerMoveTime += elapsed;
+        scenePaused = false;
+        last = 0;
+        if (prefersReduced) renderOnce();
+        if (!prefersReduced && !document.hidden && rafId === null) {
+            rafId = requestAnimationFrame(animate);
+        }
+    }
+
+    window.__ring = { scene, camera, renderer, segments, RING_IMAGES, CONFIG, intro, pause, resume };
 
     if (SITE_LOADER) SITE_LOADER.begin();
 })();

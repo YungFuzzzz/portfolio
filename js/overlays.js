@@ -290,6 +290,9 @@
     navLinks.forEach((link) => {
       const isActive = !!name && link.dataset.overlay === name;
       link.classList.toggle('is-active', isActive);
+      if (ANIMATIONS && typeof ANIMATIONS.setListState === 'function') {
+        ANIMATIONS.setListState(link, isActive);
+      }
       if (isActive) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
@@ -320,7 +323,10 @@
   // ---------- Renderers ----------
   function renderProjectsGrid() {
     if (!projectsGrid) return;
-    if (ANIMATIONS) ANIMATIONS.clearOverlayReveal(getOverlayEl('projects'));
+    if (ANIMATIONS) {
+      ANIMATIONS.clearOverlayReveal(getOverlayEl('projects'));
+      ANIMATIONS.clearListItems(projectsGrid);
+    }
     // Release shader contexts/listeners from any previous render before replacing cards.
     Array.from(projectsGrid.children).forEach((card) => {
       if (typeof card.__disposeShader === 'function') card.__disposeShader();
@@ -350,6 +356,7 @@
 
       btn.appendChild(media);
       btn.appendChild(titleOverlay);
+      if (ANIMATIONS) ANIMATIONS.prepareListItems(btn);
 
       // Open the corresponding project detail overlay (same data/IDs as ring).
       btn.addEventListener('click', (e) => {
@@ -366,7 +373,10 @@
 
   function renderProjectDetail(project) {
     if (!projectDetailContent) return;
-    if (ANIMATIONS) ANIMATIONS.clearOverlayReveal(getOverlayEl('project-detail'));
+    if (ANIMATIONS) {
+      ANIMATIONS.clearOverlayReveal(getOverlayEl('project-detail'));
+      ANIMATIONS.clearListItems(projectDetailContent);
+    }
     projectDetailContent.innerHTML = '';
 
     const layout = document.createElement('div');
@@ -418,6 +428,7 @@
     layout.appendChild(mediaWrap);
     layout.appendChild(info);
     projectDetailContent.appendChild(layout);
+    if (ANIMATIONS) ANIMATIONS.prepareListItems(projectDetailContent);
   }
 
   // ---------- Shared WebGL radial pixel-reconstruction hover effect ----------

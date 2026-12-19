@@ -1,0 +1,51 @@
+/* Spatial Projects environment */
+.hero.scene-exit {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+}
+
+.view--projects {
+    z-index: 15;
+    position: fixed;
+    inset: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: transparent;
+}
+
+.view--projects.is-departing {
+    pointer-events: none;
+}
+
+/* The camera is centered in the full viewport. The installation itself
+   supplies the side margins, so scrolling works in the surrounding space. */
+.cylinder-stage {
+    position: absolute;
+    inset: 0;
+    touch-action: none;
+    cursor: grab;
+}
+
+.cylinder-stage:active { cursor: grabbing; }
+.cylinder-stage canvas { display: block; width: 100%; height: 100%; }
+.cylinder-stage:focus-visible {
+    outline: 2px solid #171717;
+    outline-offset: -4px;
+}
+
+.cylinder-fallback-image {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(28vw, 360px);
+    max-height: 70%;
+    object-fit: contain;
+    cursor: pointer;
+}
+
+@media (max-width: 700px) {
+    .cylinder-fallback-image { width: min(62vw, 300px); }
+}

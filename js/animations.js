@@ -1,11 +1,6 @@
 /**
- * Reusable DOM animation utilities (GSAP-first).
- *
- * - GSAP is used for DOM motion only; Three.js objects are never touched here.
- * - When GSAP is available, html.gsap-ready disables the matching CSS
- *   transitions so CSS and GSAP never animate the same properties.
- * - If GSAP/CDN is unavailable, every helper falls back to inline styles and
- *   the original CSS transitions remain in charge.
+ * DOM animation utilities for the homepage introduction and page reveals.
+ * Three.js objects are managed separately.
  */
 (function () {
   "use strict";
@@ -15,23 +10,20 @@
   const reducedQuery = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
   let reduced = !!(reducedQuery && reducedQuery.matches);
 
-  if (reducedQuery && typeof reducedQuery.addEventListener === "function") {
-    reducedQuery.addEventListener("change", (event) => {
-      reduced = !!event.matches;
-      if (reduced) clearHomeIntro();
-    });
-  } else if (reducedQuery && typeof reducedQuery.addListener === "function") {
-    reducedQuery.addListener((event) => {
-      reduced = !!event.matches;
-      if (reduced) clearHomeIntro();
-    });
+  function onReducedChange(event) {
+    reduced = !!event.matches;
+    document.documentElement.classList.toggle("reduced-motion", reduced);
+    if (reduced) clearHomeIntro();
   }
+  reducedQuery?.addEventListener?.("change", onReducedChange);
 
   if (hasGsap) document.documentElement.classList.add("gsap-ready");
+  document.documentElement.classList.toggle("reduced-motion", reduced);
 
   const overlayVisibilityTweens = new WeakMap();
   const overlayRevealTimelines = new WeakMap();
   const overlayRevealTargets = new WeakMap();
+
   let homeIntroTimeline = null;
   let homeIntroTargets = [];
 
@@ -208,6 +200,7 @@
     clearHomeIntro,
     setOverlayVisibility,
     playOverlayReveal,
-    clearOverlayReveal
+    clearOverlayReveal,
+
   };
 })();
