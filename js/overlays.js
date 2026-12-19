@@ -137,7 +137,7 @@
     const el = getOverlayEl(name);
     if (!el) return;
 
-    // If opening a "root" overlay (projects/about/contact), reset stack to it.
+    // If opening a "root" overlay (projects/about), reset stack to it.
     // If opening project-detail, push on top of current (so it can return).
     if (name === 'project-detail') {
       // ensure base overlay is not duplicated; keep existing stack
@@ -180,8 +180,6 @@
         history.replaceState(null, '', '#projects');
       } else if (name === 'about') {
         history.replaceState(null, '', '#about');
-      } else if (name === 'contact') {
-        history.replaceState(null, '', '#contact');
       }
     }
   }
@@ -220,7 +218,6 @@
         if (opts.updateHash !== false) {
           if (prev === 'projects') history.replaceState(null, '', '#projects');
           else if (prev === 'about') history.replaceState(null, '', '#about');
-          else if (prev === 'contact') history.replaceState(null, '', '#contact');
           else history.replaceState(null, '', '#');
         }
       }
@@ -906,7 +903,6 @@
     if (!hash) return;
     if (hash === 'projects') { openRootOverlay('projects'); return; }
     if (hash === 'about') { openRootOverlay('about'); return; }
-    if (hash === 'contact') { openRootOverlay('contact'); return; }
     if (hash.startsWith('project/')) {
       const id = hash.slice('project/'.length);
       const project = getProjectById(id);
