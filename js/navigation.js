@@ -281,28 +281,12 @@
     mainImage.alt = project.title;
     mainImage.decoding = 'async';
     heroImage.append(mainImage);
+
     const story = document.createElement('div');
     story.className = 'project-detail__story';
+
     const intro = document.createElement('div');
     intro.className = 'project-detail__intro';
-    const heading = document.createElement('div');
-    const info = document.createElement('div');
-    const mediaWrap = document.createElement('div');
-    mediaWrap.className = 'project-detail__media';
-    const imgs = Array.isArray(project.images) && project.images.length ? project.images : [project.image];
-    imgs.filter((src, i) => !(i === 0 && src === project.image)).forEach((src, i) => {
-      const img = document.createElement('img');
-      img.className = 'project-detail__image';
-      img.src = src;
-      img.alt = `${project.title} image ${i + 2}`;
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      mediaWrap.appendChild(img);
-    });
-
-    const eyebrow = document.createElement('p');
-    eyebrow.className = 'project-detail__eyebrow';
-    eyebrow.textContent = `${project.category} / ${project.year}`;
 
     const title = document.createElement('h1');
     title.className = 'project-detail__title';
@@ -312,9 +296,31 @@
     desc.className = 'project-detail__description';
     desc.textContent = project.description;
 
-    heading.append(eyebrow, title);
-    info.appendChild(desc);
+    intro.append(title, desc);
 
+    // Temporary consistent template: use the project's own thumbnail for both slots.
+    const mediaWrap = document.createElement('div');
+    mediaWrap.className = 'project-detail__media';
+    [project.image, project.image].forEach((src, i) => {
+      const img = document.createElement('img');
+      img.className = 'project-detail__image';
+      img.src = src;
+      img.alt = `${project.title} image ${i + 1}`;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      mediaWrap.appendChild(img);
+    });
+
+    story.append(intro, mediaWrap);
+
+    const content = document.createElement('div');
+    content.className = 'project-detail__content';
+    if (project.year) {
+      const meta = document.createElement('p');
+      meta.className = 'project-detail__meta';
+      meta.textContent = project.year;
+      content.appendChild(meta);
+    }
     if (project.link && project.link.url) {
       const link = document.createElement('a');
       link.className = 'project-detail__visit view-text-link';
@@ -322,12 +328,10 @@
       link.target = '_blank';
       link.rel = 'noreferrer noopener';
       link.textContent = project.link.label || 'VISIT PROJECT';
-      info.appendChild(link);
+      content.appendChild(link);
     }
+    if (content.children.length) story.append(content);
 
-    intro.append(heading, info);
-    story.append(intro);
-    if (mediaWrap.children.length) story.append(mediaWrap);
     projectDetailContent.append(heroImage, story);
   }
 
@@ -361,10 +365,12 @@
       }
     });
 
-    canvas.addEventListener('click', (e) => {
+    let ringSelecting = false;
+    canvas.addEventListener('click', async (e) => {
       // Ignore drags and clicks outside the homepage.
       if (moved) return;
       if (currentRoute.view !== 'home') return;
+      if (ringSelecting || ProjectTransition.isRunning()) return;
 
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
@@ -400,7 +406,18 @@
         const index = typeof hit.userData.index === 'number' ? hit.userData.index : -1;
         const project = PROJECTS.find((p) => p.index === index);
         if (project) {
-          openProjectDetail(project.id, { view: 'home', index });
+          ringSelecting = true;
+          try {
+            if (typeof ring.rotateToIndex === 'function') {
+              await ring.rotateToIndex(index);
+            }
+            if (currentRoute.view === 'home' && !ProjectTransition.isRunning()) {
+              openProjectDetail(project.id, { view: 'home', index });
+            }
+            ring.releaseSelection?.();
+          } finally {
+            ringSelecting = false;
+          }
         }
       }
     });

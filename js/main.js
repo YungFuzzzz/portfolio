@@ -625,6 +625,54 @@ const CONFIG = {
     };
     let introCursorReleased = false;
 
+    // Short, explicit selection rotation used before opening Project Detail.
+    // It owns spinPhase until the selected segment reaches the front.
+    const selection = { active: false, hold: false, from: 0, to: 0, elapsed: 0, duration: 420, resolve: null };
+    function shortestAngleDelta(a) { return ((a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; }
+    function selectionEase(t) { return 1 - Math.pow(1 - t, 4); }
+    function rotateToIndex(index) {
+        if (scenePaused || prefersReduced) return Promise.resolve(false);
+        if (intro.active && intro.started) {
+            // Wait for the existing intro to finish, then use the same
+            // deliberate selection path. The intro is never replayed.
+            return new Promise((resolve) => {
+                const waitForIntro = () => {
+                    if (scenePaused) { resolve(false); return; }
+                    if (intro.active && intro.started) { requestAnimationFrame(waitForIntro); return; }
+                    resolve(rotateToIndex(index));
+                };
+                requestAnimationFrame(waitForIntro);
+            });
+        }
+        const seg = segments[index];
+        if (!seg) return Promise.resolve(false);
+        const thetaLength = (Math.PI * 2) / COUNT - 0.0;
+        const thetaStart = index * ((Math.PI * 2) / COUNT) + 0.0 / 2;
+        const thetaMid = thetaStart + thetaLength / 2;
+        // Bring the segment center to the front of the tilted ring. The tilt
+        // group changes which local radial axis points at the camera, so use
+        // that direction instead of assuming the base ring's +Z axis.
+        const baseTilt = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(
+            CONFIG.RING_TILT_X, 0, CONFIG.RING_TILT_Z, CONFIG.RING_TILT_ORDER
+        )).invert();
+        const cameraLocal = camera.position.clone().normalize().transformDirection(baseTilt);
+        const frontTheta = Math.atan2(cameraLocal.x, cameraLocal.z);
+        const target = frontTheta - thetaMid;
+        const delta = shortestAngleDelta(target - spinPhase);
+        if (Math.abs(delta) < 0.01) return Promise.resolve(true);
+        if (selection.active && selection.resolve) selection.resolve(false);
+        return new Promise((resolve) => {
+            selection.active = true;
+            selection.hold = true;
+            selection.from = spinPhase;
+            selection.to = spinPhase + delta;
+            selection.elapsed = 0;
+            selection.duration = Math.max(260, Math.min(520, 320 + Math.abs(delta) * 120));
+            selection.resolve = resolve;
+            scrollBoost = 0;
+        });
+    }
+
     function introEase(t) {
         return 1 - Math.pow(1 - t, 4);
     }
@@ -733,9 +781,10 @@ const CONFIG = {
         const introLinear = updateIntro(dt);
         const introActive = intro.active && intro.started;
 
-        if (introActive) {
-            // Entrance owns the ring completely: no magnetic target, offset,
-            // hover pop-out or cursor-driven movement is allowed to interfere.
+        if (introActive || selection.active) {
+            // The entrance and deliberate selection own the ring completely:
+            // no magnetic target, offset, hover pop-out or cursor-driven
+            // movement is allowed to interfere with the final alignment.
             magnetTargetX = 0;
             magnetTargetY = 0;
             magnetTargetRotX = 0;
@@ -838,10 +887,23 @@ const CONFIG = {
             }
         }
 
-        // Spin: base + decaying scroll boost (orbit around the wordmark)
-        let spinVelocity = baseSpin + scrollBoost;
-        spinVelocity = Math.max(-maxSpin, Math.min(maxSpin, spinVelocity));
-        spinPhase += spinVelocity * dt;
+        // Spin: base + decaying scroll boost (orbit around the wordmark), unless
+        // a deliberate selection is rotating the chosen segment to the front.
+        if (selection.active) {
+            selection.elapsed += dt;
+            const t = Math.max(0, Math.min(1, selection.elapsed / selection.duration));
+            spinPhase = selection.from + (selection.to - selection.from) * selectionEase(t);
+            if (t >= 1) {
+                spinPhase = selection.to;
+                selection.active = false;
+                const resolve = selection.resolve; selection.resolve = null;
+                if (resolve) resolve(true);
+            }
+        } else if (!selection.hold) {
+            let spinVelocity = baseSpin + scrollBoost;
+            spinVelocity = Math.max(-maxSpin, Math.min(maxSpin, spinVelocity));
+            spinPhase += spinVelocity * dt;
+        }
         spinGroup.rotation.y = spinPhase + intro.spinOffset;
         spinGroup.scale.setScalar(intro.scale);
 
@@ -883,7 +945,9 @@ const CONFIG = {
     if (SITE_LOADER) SITE_LOADER.onReady(onHomeReady);
     else onHomeReady();
 
+    function releaseSelection() { selection.hold = false; }
     function pause() {
+        if (selection.active && selection.resolve) { const r = selection.resolve; selection.resolve = null; selection.active = false; r(false); }
         if (scenePaused) return;
         scenePaused = true;
         pausedAt = performance.now();
@@ -904,7 +968,7 @@ const CONFIG = {
         }
     }
 
-    window.__ring = { scene, camera, renderer, segments, RING_IMAGES, CONFIG, intro, pause, resume };
+    window.__ring = { scene, camera, renderer, segments, RING_IMAGES, CONFIG, intro, pause, resume, rotateToIndex, releaseSelection };
 
     if (SITE_LOADER) SITE_LOADER.begin();
 })();

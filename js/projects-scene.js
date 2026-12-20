@@ -85,7 +85,7 @@
     let drag = null, hovered = null, announced = -1, held = false, selectedMesh = null;
     let assembly = 0, assemblyTarget = 0, exitComplete = null;
     let autoSpeed = 0, pointerPosition = null, lastHitTime = 0, hoverMissSince = null;
-    const normalSpeed = .18, inspectionSpeed = .028, assemblyDuration = 1.15;
+    const normalSpeed = .18, inspectionSpeed = .028, assemblyDuration = 1.35;
     function finishExit() {
       active = false;
       frame = null;
@@ -152,21 +152,19 @@
         // A vertical wipe at the lower edge and a soft exit at the upper edge.
         uniform.direction.value = y > 0 ? 1 : 0;
         uniform.visibility.value = visibility;
-        // Each panel travels from its own end of the viewport. The final
-        // transform is exactly the original cylindrical position.
-        const delay = mod(index, projects.length) / projects.length * .26;
+        // Entrance unrolls from a single edge just below the viewport: every
+        // panel starts at the same low line, lower panels have less distance
+        // to travel, and higher panels trail as the cylinder forms upward.
+        // The final transform is exactly the original cylindrical position.
+        const topness = Math.max(0, Math.min(1, (y + revealRange) / (revealRange * 2)));
+        const delay = topness * .18;
         const local = Math.max(0, Math.min(1, (assembly - delay) / (1 - delay)));
         const eased = local * local * local * (local * (local * 6 - 15) + 10);
         const remaining = 1 - eased;
-        const arc = Math.sin(Math.PI * eased);
-        const direction = mod(index, 2) === 0 ? 1 : -1;
-        // Sweep around the axis and through depth before settling on the surface.
-        mesh.position.set(
-          Math.sin(angle) * remaining * 2 + direction * arc * .9,
-          y + direction * remaining * 11,
-          Math.cos(angle) * remaining * 2 + arc * 1.1
-        );
-        mesh.rotation.y = angle + direction * remaining * 1.35;
+        const lift = remaining * (y + revealRange + .35 + topness * 4.5);
+        const roll = remaining * 1.15;
+        mesh.position.set(0, y - lift, 0);
+        mesh.rotation.y = angle - roll;
         mesh.userData.project = projectIndex;
       });
       renderer.render(scene, camera);
