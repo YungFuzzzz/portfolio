@@ -1,7 +1,8 @@
 /* Keep navigation boxes at their normal-text width while labels become italic. */
 (function () {
   'use strict';
-  const links = Array.from(document.querySelectorAll('.site-nav__links a'));
+  const links = Array.from(document.querySelectorAll('.site-nav__links a[data-label]'));
+  if (!links.length) return;
   let frame = null;
   function measure() {
     frame = null;
@@ -18,5 +19,5 @@
   }
   measure();
   window.addEventListener('resize', schedule, { passive: true });
-  document.fonts?.ready.then(schedule);
+  if (document.fonts?.ready?.then) document.fonts.ready.then(schedule);
 })();

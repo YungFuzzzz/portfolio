@@ -475,7 +475,7 @@
       }
     });
   });
-  document.querySelector('[data-project-close]').addEventListener('click', () => {
+  document.querySelector('[data-project-close]')?.addEventListener('click', () => {
     if (ProjectTransition.isRunning()) return;
     if (history.state?.projectOrigin || ['home', 'projects'].includes(history.state?.previousView)) history.back();
     else navigate('#projects');

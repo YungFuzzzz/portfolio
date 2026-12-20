@@ -91,12 +91,6 @@
     line-height: 1.55;
 }
 
-.view--about .about-layout__socials {
-    border: 0;
-    padding: 0;
-    gap: 12px 24px;
-}
-
 .view--about .view__back {
     margin: 0;
 }

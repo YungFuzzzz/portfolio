@@ -20,25 +20,11 @@
   if (hasGsap) document.documentElement.classList.add("gsap-ready");
   document.documentElement.classList.toggle("reduced-motion", reduced);
 
-  const overlayVisibilityTweens = new WeakMap();
   const overlayRevealTimelines = new WeakMap();
   const overlayRevealTargets = new WeakMap();
 
   let homeIntroTimeline = null;
   let homeIntroTargets = [];
-
-  function asArray(value) {
-    if (!value) return [];
-    if (Array.isArray(value)) return value.filter(Boolean);
-    if (value.length != null && typeof value !== "string") return Array.from(value).filter(Boolean);
-    return [value];
-  }
-
-  function setInstantOpacity(el, visible) {
-    if (!el) return;
-    el.style.opacity = visible ? "1" : "0";
-    el.style.visibility = visible ? "visible" : "hidden";
-  }
 
   /* ------------------------------- Homepage ------------------------------ */
 
@@ -66,9 +52,9 @@
     if (!hasGsap || reduced) return;
     clearHomeIntro();
 
-    const logo = asArray(document.querySelectorAll(".site-brand__logo"));
-    const wordmark = asArray(document.querySelectorAll(".wordmark"));
-    const navItems = asArray(document.querySelectorAll(".site-nav__links a"));
+    const logo = Array.from(document.querySelectorAll(".site-brand__logo"));
+    const wordmark = Array.from(document.querySelectorAll(".wordmark"));
+    const navItems = Array.from(document.querySelectorAll(".site-nav__links a"));
     const targets = logo.concat(wordmark, navItems);
     if (!targets.length) return;
     homeIntroTargets = targets;
@@ -110,38 +96,7 @@
     }
   }
 
-  /* ------------------------------- Overlay ------------------------------- */
-
-  function setOverlayVisibility(el, visible) {
-    if (!el) return;
-
-    if (!hasGsap) {
-      setInstantOpacity(el, visible);
-      return;
-    }
-
-    gsap.killTweensOf(el);
-    overlayVisibilityTweens.delete(el);
-
-    const current = Number(gsap.getProperty(el, "opacity"));
-    const target = visible ? 1 : 0;
-    if (Math.abs(current - target) < 0.01) {
-      gsap.set(el, { autoAlpha: target });
-      return;
-    }
-
-    if (reduced) {
-      gsap.set(el, { autoAlpha: target });
-      return;
-    }
-
-    const tween = visible
-      ? gsap.fromTo(el, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.32, ease: "power2.out", overwrite: true })
-      : gsap.to(el, { autoAlpha: 0, duration: 0.26, ease: "power2.in", overwrite: true,
-          onComplete: () => { gsap.set(el, { autoAlpha: 0 }); overlayVisibilityTweens.delete(el); } });
-
-    if (visible) overlayVisibilityTweens.set(el, tween);
-  }
+  /* ---------------------------- View reveal state -------------------------- */
 
   function clearOverlayReveal(el) {
     if (!el) return;
@@ -167,40 +122,11 @@
     }
   }
 
-  function playOverlayReveal(el, targets) {
-    if (!el) return;
-    clearOverlayReveal(el);
-
-    const items = asArray(targets);
-    if (!items.length) return;
-    overlayRevealTargets.set(el, items);
-
-    if (!hasGsap || reduced) {
-      if (hasGsap) gsap.set(items, { opacity: 1, y: 0, clearProps: "transform" });
-      else items.forEach((item) => { item.style.opacity = "1"; item.style.transform = ""; });
-      return;
-    }
-
-    const timeline = gsap.timeline({
-      defaults: { duration: 0.46, ease: "power3.out" },
-      onComplete: () => { overlayRevealTimelines.delete(el); }
-    });
-    timeline.fromTo(
-      items,
-      { opacity: 0, y: 12 },
-      { opacity: 1, y: 0, stagger: 0.045, clearProps: "transform" }
-    );
-    overlayRevealTimelines.set(el, timeline);
-  }
-
   window.__domAnimations = {
     hasGsap,
     reducedMotion: () => reduced,
     playHomeIntro,
     clearHomeIntro,
-    setOverlayVisibility,
-    playOverlayReveal,
-    clearOverlayReveal,
-
+    clearOverlayReveal
   };
 })();
