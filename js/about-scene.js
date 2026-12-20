@@ -142,6 +142,17 @@
       schedule();
     }
     function reset() { targetX = 0; targetY = 0; schedule(); }
+    const onContextLost = event => {
+      event.preventDefault();
+      lost = true;
+      renderer.domElement.hidden = true;
+      image.classList.remove('is-rendered');
+    };
+    const onContextRestored = () => {
+      lost = false;
+      renderer.domElement.hidden = false;
+      schedule();
+    };
     source.addEventListener('load', loadImage);
     source.src = image.currentSrc || image.src;
     view.addEventListener('pointermove', move);
@@ -149,19 +160,10 @@
     const observer = new ResizeObserver(schedule);
     observer.observe(view);
     observer.observe(frame);
-    reduced.addEventListener('change', reset);
-    fine.addEventListener('change', reset);
-    renderer.domElement.addEventListener('webglcontextlost', event => {
-      event.preventDefault();
-      lost = true;
-      renderer.domElement.hidden = true;
-      image.classList.remove('is-rendered');
-    });
-    renderer.domElement.addEventListener('webglcontextrestored', () => {
-      lost = false;
-      renderer.domElement.hidden = false;
-      schedule();
-    });
+    reduced.addEventListener?.('change', reset);
+    fine.addEventListener?.('change', reset);
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     if (source.complete) loadImage();
 
     return {
@@ -177,6 +179,24 @@
         if (raf !== null) cancelAnimationFrame(raf);
         raf = null;
         x = y = targetX = targetY = 0;
+      },
+      destroy() {
+        this.stop();
+        observer.disconnect();
+        source.removeEventListener('load', loadImage);
+        view.removeEventListener('pointermove', move);
+        view.removeEventListener('pointerleave', reset);
+        reduced.removeEventListener?.('change', reset);
+        fine.removeEventListener?.('change', reset);
+        renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+        renderer.domElement.remove();
+        backdrop.geometry.dispose();
+        backdrop.material.dispose();
+        portrait.geometry.dispose();
+        material.dispose();
+        texture?.dispose();
+        renderer.dispose();
       }
     };
   }

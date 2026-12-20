@@ -165,9 +165,11 @@
       return;
     }
     const img = new Image();
-    img.src = image;
-    let frame = null, layer = null, surface = null, marker = null, canvas = null, resize = null;
+    let frame = null, layer = null, surface = null, marker = null, canvas = null, resize = null, timeout = null, settled = false;
     const release = () => {
+      if (timeout !== null) { clearTimeout(timeout); timeout = null; }
+      img.onload = null;
+      img.onerror = null;
       if (frame !== null) cancelAnimationFrame(frame);
       if (resize) window.removeEventListener('resize', resize);
       if (marker && canvas) {
@@ -181,14 +183,25 @@
     const current = { cleanup, cancel: release };
     running = current;
     const finish = () => {
-      if (running !== current) return;
+      if (running !== current || settled) return;
+      settled = true;
       running = null;
       // The decoded image is handed to the hero in the same frame.
       complete(reverse ? undefined : img);
       release();
     };
+    const fail = () => {
+      if (running !== current || settled) return;
+      settled = true;
+      running = null;
+      try { cleanup?.(); } finally {
+        complete();
+        release();
+      }
+    };
     const start = () => {
-      if (running !== current) return;
+      if (running !== current || settled) return;
+      if (timeout !== null) { clearTimeout(timeout); timeout = null; }
       try { if (source?.mesh) surface = createSurface(source, img); } catch (error) {
         console.warn('Shared image surface unavailable', error);
       }
@@ -218,8 +231,15 @@
       window.addEventListener('resize', resize, { once: true });
       draw(startTime);
     };
-    if (img.decode) img.decode().then(start, finish);
-    else { img.onload = start; img.onerror = finish; }
+    timeout = window.setTimeout(fail, 4000);
+    if (img.decode) {
+      img.src = image;
+      img.decode().then(start, fail);
+    } else {
+      img.onload = start;
+      img.onerror = fail;
+      img.src = image;
+    }
   }
   window.ProjectTransition = { bounds, cover, ease, play, cancel, isRunning: () => !!running };
 })();

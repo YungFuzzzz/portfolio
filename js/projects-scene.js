@@ -206,20 +206,20 @@
         }
       }
     }
-    stage.addEventListener('wheel', event => {
+    const onWheel = event => {
       if (!active || assemblyTarget !== 1) return;
       event.preventDefault();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
       velocity = Math.max(-2.5, Math.min(2.5, velocity + event.deltaY * unit * .012));
       if (reduced.matches) { position += velocity * .18; velocity = 0; draw(0); }
-    }, { passive: false });
-    stage.addEventListener('pointerdown', event => {
+    };
+    const onPointerDown = event => {
       if (!active || assemblyTarget !== 1 || !event.isPrimary || event.button !== 0) return;
       drag = { y: event.clientY, startY: event.clientY, startX: event.clientX, moved: false, time: performance.now() };
       velocity = 0;
       stage.setPointerCapture(event.pointerId);
-    });
-    stage.addEventListener('pointermove', event => {
+    };
+    const onPointerMove = event => {
       if (!active || assemblyTarget !== 1) return;
       if (drag) {
         const dy = drag.y - event.clientY;
@@ -236,8 +236,8 @@
         updateHover(pointerPosition, performance.now());
         stage.style.cursor = hovered === null ? 'grab' : 'pointer';
       }
-    });
-    stage.addEventListener('pointerup', event => {
+    };
+    const onPointerUp = event => {
       if (!drag) return;
       const click = !drag.moved;
       drag = null;
@@ -247,12 +247,12 @@
         const index = mesh.userData.project;
         select(projects[index].id, { view: 'projects', index });
       }
-    });
-    stage.addEventListener('pointercancel', () => { drag = null; });
-    stage.addEventListener('pointerleave', () => {
+    };
+    const onPointerCancel = () => { drag = null; };
+    const onPointerLeave = () => {
       hovered = null; pointerPosition = null; hoverMissSince = null;
-    });
-    stage.addEventListener('keydown', event => {
+    };
+    const onKeyDown = event => {
       if (!active || assemblyTarget !== 1) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
@@ -266,15 +266,23 @@
       position = mod(position + (event.key === 'ArrowDown' ? 1 : -1), projects.length);
       velocity = 0;
       if (reduced.matches) draw(0);
-    });
-    reduced.addEventListener('change', () => {
+    };
+    const onReducedChange = () => {
       if (!active) return;
       if (frame !== null) cancelAnimationFrame(frame);
       frame = null;
       last = 0;
       if (reduced.matches) draw(0);
       else frame = requestAnimationFrame(draw);
-    });
+    };
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    stage.addEventListener('pointerdown', onPointerDown);
+    stage.addEventListener('pointermove', onPointerMove);
+    stage.addEventListener('pointerup', onPointerUp);
+    stage.addEventListener('pointercancel', onPointerCancel);
+    stage.addEventListener('pointerleave', onPointerLeave);
+    stage.addEventListener('keydown', onKeyDown);
+    reduced.addEventListener?.('change', onReducedChange);
     window.addEventListener('resize', resize);
     return {
       getState() { return { position, velocity, rotation, autoSpeed, hovered, assembly }; },
@@ -386,25 +394,25 @@
       index = (index + direction + projects.length) % projects.length;
       show();
     }
-    stage.addEventListener('wheel', event => {
+    const onWheel = event => {
       if (!active || !event.deltaY) return;
       event.preventDefault();
       const now = performance.now();
       if (now - lastWheel > 180) { step(Math.sign(event.deltaY)); lastWheel = now; }
-    }, { passive: false });
-    stage.addEventListener('keydown', event => {
+    };
+    const onKeyDown = event => {
       if (!active) return;
       if (['ArrowUp', 'ArrowDown', 'Enter', ' '].includes(event.key)) event.preventDefault();
       if (event.key === 'ArrowUp') step(-1);
       if (event.key === 'ArrowDown') step(1);
       if (event.key === 'Enter' || event.key === ' ') select(projects[index].id, { view: 'projects', index });
-    });
-    stage.addEventListener('pointerdown', event => {
+    };
+    const onPointerDown = event => {
       if (!active || !event.isPrimary || event.button !== 0) return;
       startY = event.clientY;
       stage.setPointerCapture(event.pointerId);
-    });
-    stage.addEventListener('pointerup', event => {
+    };
+    const onPointerUp = event => {
       if (!active || startY === null) return;
       const distance = startY - event.clientY;
       startY = null;
@@ -414,15 +422,29 @@
         if (event.clientX >= rect.left && event.clientX <= rect.right &&
             event.clientY >= rect.top && event.clientY <= rect.bottom) select(projects[index].id, { view: 'projects', index });
       }
-    });
-    stage.addEventListener('pointercancel', () => { startY = null; });
+    };
+    const onPointerCancel = () => { startY = null; };
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    stage.addEventListener('keydown', onKeyDown);
+    stage.addEventListener('pointerdown', onPointerDown);
+    stage.addEventListener('pointerup', onPointerUp);
+    stage.addEventListener('pointercancel', onPointerCancel);
     return {
       start() { active = true; show(); },
       hold() { active = false; },
       getRect() { return image.getBoundingClientRect(); },
       getSource() { return { rect: image.getBoundingClientRect() }; },
       exit(done) { active = false; startY = null; done?.(); },
-      stop() { active = false; startY = null; }
+      stop() { active = false; startY = null; },
+      destroy() {
+        this.stop();
+        stage.removeEventListener('wheel', onWheel);
+        stage.removeEventListener('keydown', onKeyDown);
+        stage.removeEventListener('pointerdown', onPointerDown);
+        stage.removeEventListener('pointerup', onPointerUp);
+        stage.removeEventListener('pointercancel', onPointerCancel);
+        image.remove();
+      }
     };
   }
   window.ProjectCylinder = { create, createFallback };
