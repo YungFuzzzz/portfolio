@@ -79,6 +79,7 @@
     const projects = route.view === 'projects';
     body.classList.toggle('view-open', !home);
 
+    const homeOpacity = homeTransition && !hero.hidden ? Number(getComputedStyle(hero).opacity) : null;
     if (homeTransition) { homeTransition.cancel(); homeTransition = null; }
     hero.classList.remove('scene-exit');
     if (!home && wasHome) {
@@ -88,12 +89,13 @@
     if (!shared && !home && wasHome && (projects || route.view === 'about') && !reducedMotion) {
       hero.hidden = false;
       hero.classList.add('scene-exit');
-      homeTransition = hero.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 480, easing: 'ease-in-out', fill: 'forwards' });
+      homeTransition = hero.animate([{ opacity: homeOpacity ?? 1 }, { opacity: 0 }], { duration: 480, easing: 'ease-in-out', fill: 'forwards' });
       homeTransition.onfinish = () => {
         if (currentRoute.view !== 'home') hero.hidden = true;
         hero.classList.remove('scene-exit');
         homeTransition?.cancel();
         homeTransition = null;
+        if (currentRoute.view === 'projects') cylinder?.start();
       };
     } else {
       hero.hidden = !home;
@@ -104,17 +106,14 @@
         window.dispatchEvent(new Event('resize'));
       }
       window.__ring?.resume();
-      if (!shared && !reducedMotion) homeTransition = hero.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 480, easing: 'ease-in-out' });
+      if (!shared && !reducedMotion) homeTransition = hero.animate([{ opacity: homeOpacity ?? 0 }, { opacity: 1 }], { duration: 480, easing: 'ease-in-out' });
     }
-    if (wasProjects && !projects && !shared) projectsLeaving = true;
-    if (projects) projectsLeaving = false;
     views.forEach(el => {
       const active = el.dataset.view === route.view;
-      const departing = el.dataset.view === 'projects' && projectsLeaving;
-      el.hidden = !active && !departing;
-      el.inert = departing && !active;
+      el.hidden = !active;
+      el.inert = false;
       el.classList.toggle('is-active', active);
-      el.classList.toggle('is-departing', departing);
+      el.classList.remove('is-departing');
       if (!active && ANIMATIONS) ANIMATIONS.clearOverlayReveal(el);
     });
     if (route.view !== 'about') aboutScene?.stop();
@@ -130,17 +129,6 @@
             { duration: 380, delay: index * 35, easing: 'ease-out', fill: 'backwards' }));
       }
     }
-    if (wasProjects && !projects && !shared) {
-      const hideProjects = () => {
-        if (currentRoute.view === 'projects') return;
-        const view = document.getElementById('view-projects');
-        view.hidden = true;
-        view.classList.remove('is-departing');
-        projectsLeaving = false;
-      };
-      if (cylinder?.exit) cylinder.exit(hideProjects);
-      else { cylinder?.stop(); hideProjects(); }
-    }
     if (projects && !wasProjects) {
       if (!cylinder) cylinder = window.ProjectCylinder?.create(
         document.getElementById('cylinder-stage'), uniqueProjects, openProjectDetail);
@@ -148,7 +136,8 @@
         cylinder = window.ProjectCylinder?.createFallback(
           document.getElementById('cylinder-stage'), uniqueProjects, openProjectDetail);
       }
-      cylinder?.start();
+      // The home composition owns the viewport until its existing exit ends.
+      if (!(wasHome && homeTransition && !shared)) cylinder?.start();
     }
     if (route.view === 'project-detail') {
       renderProjectDetail(getProjectById(route.id));
@@ -159,7 +148,7 @@
   }
   function navigate(hash, origin = null) {
     if (location.hash === hash || (hash === '#home' && currentRoute.view === 'home')) return;
-    const previousView = currentRoute.view;
+    const previousView = readRoute().view;
     saveEntry();
     currentKey = makeKey();
     history.pushState({ portfolioKey: currentKey, scrollY: 0, previousView, projectOrigin: origin }, '', hash);
@@ -210,8 +199,30 @@
   // the source before the new route is handled.
   function dispatchRoute(route, y, focus, state = {}) {
     ProjectTransition.cancel();
-    if (route.view === currentRoute.view && route.id === currentRoute.id) return;
+    // History changes immediately, while the visible route stays on Projects
+    // until its exit finishes. A newer request supersedes the pending one.
+    if (pendingDeparture) {
+      pendingDeparture = null;
+      if (route.view === 'projects' || (route.view === 'project-detail' && state?.projectOrigin?.view === 'projects')) {
+        cylinder?.start();
+      }
+    }
+    if (route.view === currentRoute.view && route.id === currentRoute.id) {
+      if (aboutExit) { aboutExit.cancel(); aboutExit = null; }
+      return;
+    }
     const origin = state?.projectOrigin;
+    if (currentRoute.view === 'projects' && route.view !== 'projects' &&
+        !(route.view === 'project-detail' && origin?.view === 'projects') && cylinder?.exit) {
+      const request = { route, y, focus };
+      pendingDeparture = request;
+      cylinder.exit(() => {
+        if (pendingDeparture !== request) return;
+        pendingDeparture = null;
+        showRoute(route, y, focus);
+      });
+      return;
+    }
     if (route.view === 'project-detail' && origin?.view === currentRoute.view) {
       const source = originSource(origin);
       if (source && !reducedMotion) {
@@ -255,7 +266,7 @@
   let cylinder = null;
   let preparedHero = null;
   let detailOrigin = null;
-  let projectsLeaving = false;
+  let pendingDeparture = null;
   let aboutScene = null;
   let aboutExit = null;
   let homeTransition = null;
